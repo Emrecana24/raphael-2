@@ -1,0 +1,13 @@
+{
+  "name": "Raphael Workspace",
+  "forwardPorts": [
+    7788
+  ],
+  "portsAttributes": {
+    "7788": {
+      "label": "Raphael CS",
+      "visibility": "public"
+    }
+  },
+  "postStartCommand": "[ -x \"$HOME/.raphael-cs/csctl.sh\" ] && nohup bash \"$HOME/.raphael-cs/csctl.sh\" start >/tmp/rph-cs-start.log 2>&1 </dev/null &"
+}

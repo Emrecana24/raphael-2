@@ -1,4 +1,4 @@
-# Raphael (v5.0)
+# Raphael (v6.0)
 
 Android (native Java) hafif AI sohbet kabuğu. Gemini (`gemini.google.com`) ve AI Studio (`aistudio.google.com`) web arayüzlerini tek oturumlu arka plan WebView içinde çalıştırır.
 
@@ -6,6 +6,10 @@ Android (native Java) hafif AI sohbet kabuğu. Gemini (`gemini.google.com`) ve A
 - Hedef: Samsung Galaxy A8 (Android 8 / minSdk 26, targetSdk 34, 3 GB RAM), sıfır harici kütüphane.
 - Codespaces (Ubuntu): Geliştirici telefondan çalışır. Komutlar tek satırda ve tek kod bloğu içinde verilmeli (iç içe üçlü backtick kullanılmamalı), çıktı `rm -f kontrol.txt` sonrası `kontrol.txt` dosyasına yazılmalı; mobil yapıştırma için komutlar kısa tutulmalıdır.
 - Tasarım: Mevcut sıcak tema (`14.5sp`) ve Web sekmesindeki Arka plan görüntü kapalı modu RAM tasarrufu için korunmalıdır.
+
+## v6.0 Yenilikler
+- Codespaces Kontrol Merkezi: Coklu GitHub hesabi (PAT) ve makine profili yonetimi; /codespaces acilisinda canli durum taramasi, onayli API Start/Stop.
+- Tarayicisiz Baglanti Koprusu: cloudflared quick tunnel + gizli GitHub Gist (raphael-cs-tunnels) senkronizasyonu ve .devcontainer/devcontainer.json.
 
 ## v5.0 Yenilikler
 - Raphael Code Dosya Alma & ZIP: @attach (dosya, gorsel veya 8 dosyaya kadar klasor yukleme) ve @zip (geri alma destekli paketleme).
@@ -35,6 +39,7 @@ Android (native Java) hafif AI sohbet kabuğu. Gemini (`gemini.google.com`) ve A
 - AI sohbetine `.js/.xml/.sh` dahil tek `.txt` almak için: `{ for f in build.sh build.gradle settings.gradle gradle.properties app/build.gradle app/src/main/AndroidManifest.xml app/src/main/res/values/styles.xml app/src/main/assets/js/*.js app/src/main/java/com/raphael/app/*.java app/src/main/java/com/raphael/app/*/*.java; do echo "=== $f ==="; cat "$f"; done; } > tum_kod.txt`
 
 ## Dosya Haritası
+- `codespaces/`: `CsConfig`, `CsProfiles`, `CsClient`, `CsGhApi`, `CsManager`, `CsProtocol`, `CsUi`, `CsMachinesUi` (coklu PAT, canli VM kontrolu, Gist tunel, MCP).
 - `MainActivity.java`: `AppCore.UiBridge` arayüzü, sohbet/web/Code ekranları, arka plan akış restorasyonu, web'den sohbet alma, doğrudan `Download/` kayıt.
 - `core/AppCore.java` & `RaphaelService.java`: Tekil oturum/durum yöneticisi, `WakeLock` ve kalıcı foreground bildirim servisi.
 - `code/CodeProtocol.java`, `CodeWorkspace.java`, `CodeUi.java`: `rph` ayrıştırıcı, `/sdcard/raphael/` sandbox dosya/yama/geri alma motoru ve Code bileşenleri.

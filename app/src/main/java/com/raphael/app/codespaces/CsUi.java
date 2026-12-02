@@ -2,7 +2,6 @@ package com.raphael.app.codespaces;
 import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Typeface;
-import android.text.*;
 import android.view.*;
 import android.widget.*;
 import com.raphael.app.code.CodeUi;
@@ -24,16 +23,25 @@ public class CsUi {
         CsBar(HorizontalScrollView r, TextView c, TextView a, TextView s, TextView u, TextView e) {
             root = r; cwdBtn = c; autoBtn = a; stopBtn = s; undoBtn = u; exitBtn = e;
         }
-        public void update(boolean vis, String cwd, boolean auto, boolean running, boolean canUndo) {
+        public void update(boolean vis, String label, String cwd, boolean auto, boolean running, boolean vmBusy, String vmStage, boolean canUndo, boolean connected) {
             root.setVisibility(vis ? View.VISIBLE : View.GONE);
             String sh = cwd == null || cwd.isEmpty() ? "~" : cwd;
-            int ix = sh.lastIndexOf("/"); if (ix > 0 && ix < sh.length() - 1) sh = sh.substring(ix + 1);
-            cwdBtn.setText("CS: " + sh + "  \u25be");
+            int ix = sh.lastIndexOf(47); if (ix > 0 && ix < sh.length() - 1) sh = sh.substring(ix + 1);
+            if (vmBusy) {
+                String vs = (vmStage == null || vmStage.isEmpty()) ? "Islemde..." : vmStage;
+                if (vs.length() > 36) vs = vs.substring(0, 36) + "...";
+                cwdBtn.setText("CS: " + vs);
+                stopBtn.setText("Iptal"); stopBtn.setVisibility(View.VISIBLE);
+            } else {
+                String m = (label == null || label.isEmpty()) ? "Makine Sec" : label;
+                cwdBtn.setText("CS: " + (connected ? (m + " · " + sh) : m) + "  \u25be");
+                stopBtn.setText("Komutu Durdur"); stopBtn.setVisibility(running ? View.VISIBLE : View.GONE);
+            }
             autoBtn.setText(auto ? "Izin: Ozgur" : "Izin: Guvenli");
             autoBtn.setTextColor(auto ? 0xFFFFFFFF : Ui.TEXT);
             autoBtn.setBackground(Ui.ripple(Ui.round(auto ? Ui.ACCENT : Ui.SURFACE, 14, auto ? 0 : Ui.BORDER, auto ? 0 : 1)));
-            stopBtn.setVisibility(running ? View.VISIBLE : View.GONE);
-            undoBtn.setVisibility(canUndo && !running ? View.VISIBLE : View.GONE);
+            undoBtn.setVisibility(connected && canUndo && !running && !vmBusy ? View.VISIBLE : View.GONE);
+            exitBtn.setText(connected ? "CS Kapat" : "Bar Kapat");
         }
     }
     public static CsBar buildCsBar(Context c, final Host host) {
@@ -48,51 +56,7 @@ public class CsUi {
     }
     private static LinearLayout.LayoutParams lpGap(int r) { LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2); l.rightMargin = Ui.dp(r); return l; }
     private static LinearLayout.LayoutParams lpTop(int dp) { LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, -2); l.topMargin = Ui.dp(dp); return l; }
-    private static EditText inp(Context c, String hint, String val, boolean multi) {
-        EditText e = new EditText(c); e.setHint(hint); e.setText(val); e.setTextSize(Ui.sp(12.5f)); e.setTextColor(Ui.TEXT); e.setHintTextColor(Ui.MUTED);
-        e.setBackground(Ui.round(Ui.SURFACE, 10, Ui.BORDER, 1)); e.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(10), Ui.dp(8));
-        if (multi) e.setMaxLines(3); else e.setSingleLine(true); return e;
-    }
-    public static void showConfigDialog(final Context c, final CsManager mgr, final Runnable onStart) {
-        LinearLayout box = CodeUi.dialogBox(c); final Dialog d = CodeUi.themedDialog(c, box);
-        TextView tt = Ui.text(c, "Codespaces MCP Baglantisi", 16.5f, Ui.TEXT); tt.setTypeface(Typeface.SERIF, Typeface.BOLD); box.addView(tt);
-        final EditText edPaste = inp(c, "Hizli yapistir (URL: ... / TOKEN: ...)", "", true);
-        final EditText edUrl = inp(c, "https://...-7788.app.github.dev", mgr.cfg.getUrl(), false);
-        final EditText edTok = inp(c, "Gizli Token (Bearer)", mgr.cfg.getToken(), false);
-        edPaste.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int a, int b, int k) {}
-            public void onTextChanged(CharSequence s, int a, int b, int k) {}
-            public void afterTextChanged(Editable e) { String[] kv = CsConfig.parseQuickPaste(e.toString()); if (kv != null) { if (!kv[0].isEmpty()) edUrl.setText(kv[0]); if (!kv[1].isEmpty()) edTok.setText(kv[1]); } }
-        });
-        box.addView(edPaste, lpTop(8)); box.addView(edUrl, lpTop(8)); box.addView(edTok, lpTop(8));
-        final boolean[] auto = { mgr.cfg.isAuto() }, unlim = { mgr.cfg.isUnlimited() };
-        final TextView perm = Ui.pill(c, "", 12, Ui.TEXT, Ui.BUBBLE, Ui.BORDER);
-        final TextView unl = Ui.pill(c, "", 12, Ui.TEXT, Ui.BUBBLE, Ui.BORDER);
-        Runnable up = () -> {
-            perm.setText(auto[0] ? "Izin: Ozgur (Otonom)" : "Izin: Guvenli (Okuma/Cekme serbest)");
-            unl.setText(unlim[0] ? "Otonom Tur Siniri: Kapali (Sinirsiz)" : "Otonom Tur Siniri: 8 Islemde Onay Sor");
-            unl.setTextColor(unlim[0] ? 0xFFFFFFFF : Ui.TEXT);
-            unl.setBackground(Ui.ripple(Ui.round(unlim[0] ? Ui.ACCENT : Ui.BUBBLE, 16, unlim[0] ? 0 : Ui.BORDER, unlim[0] ? 0 : 1)));
-        };
-        up.run();
-        perm.setOnClickListener(v -> { auto[0] = !auto[0]; up.run(); });
-        unl.setOnClickListener(v -> { unlim[0] = !unlim[0]; up.run(); });
-        box.addView(perm, lpTop(8)); box.addView(unl, lpTop(6));
-        final TextView st = Ui.text(c, "Durum: hazir", 11.5f, Ui.MUTED); box.addView(st, lpTop(8));
-        TextView test = Ui.pill(c, "Baglantiyi Test Et", 12.5f, Ui.TEXT, Ui.SURFACE, Ui.BORDER);
-        test.setOnClickListener(v -> {
-            mgr.cfg.setUrl(edUrl.getText().toString()); mgr.cfg.setToken(edTok.getText().toString());
-            st.setText("Test ediliyor\u2026"); st.setTextColor(Ui.AMBER);
-            CsClient.testHealth(mgr.cfg, (ok, cwd, cs, undo, msg) -> { if (ok) { if (!cwd.isEmpty()) mgr.curCwd = cwd; mgr.canUndo = undo > 0; } st.setText(ok ? "\u2713 Bagli (" + cwd + ")" : "\u2715 " + msg); st.setTextColor(ok ? Ui.GREEN : Ui.RED); });
-        }); box.addView(test, lpTop(8));
-        TextView go = Ui.pill(c, mgr.mode ? "Kaydet" : "Kaydet ve Baslat", 13, 0xFFFFFFFF, Ui.TEXT, 0);
-        go.setOnClickListener(v -> {
-            mgr.cfg.setUrl(edUrl.getText().toString()); mgr.cfg.setToken(edTok.getText().toString()); mgr.cfg.setAuto(auto[0]); mgr.cfg.setUnlimited(unlim[0]);
-            if (!mgr.cfg.isConfigured()) { Toast.makeText(c, "URL ve Token gerekli", Toast.LENGTH_SHORT).show(); return; }
-            d.dismiss(); if (onStart != null) onStart.run();
-        }); box.addView(go, lpTop(10));
-        TextView no = Ui.pill(c, "Iptal", 12.5f, Ui.MUTED, Ui.SURFACE, Ui.BORDER); no.setOnClickListener(v -> d.dismiss()); box.addView(no, lpTop(6)); d.show();
-    }
+    public static void showConfigDialog(Context c, CsManager mgr, Runnable onStart) { CsMachinesUi.showMachinesDialog(c, mgr, "", onStart); }
     public static LinearLayout buildApprovalCard(Context c, final List<CsProtocol.Action> actions, final Host host) {
         final LinearLayout card = new LinearLayout(c); card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Ui.round(Ui.CODEBG, 14, Ui.BORDER, 1)); card.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(12), Ui.dp(10));

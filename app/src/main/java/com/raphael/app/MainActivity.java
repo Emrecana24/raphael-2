@@ -1038,7 +1038,7 @@ public class MainActivity extends Activity implements AppCore.UiBridge {
     @Override public void onCoreCodeUi() { refreshCodeUi(); }
     @Override public void onCoreAttachUi() { refreshAttach(); }
     @Override public void onCoreToast(String msg) { toast(msg); }
-    @Override public void onCoreNote(String msg) { if (msg.startsWith("__OPEN_CODE__:")) requestEnterCodeMode(msg.substring(14)); else if (msg.startsWith("DOM kaydedildi")) new AlertDialog.Builder(this).setTitle("DOM kaydedildi").setMessage(msg.replace("DOM kaydedildi", "").trim() + "\n\nBu dosyayı DOM Analizcisi modeline yükleyebilirsin.").setPositiveButton("Tamam", null).show(); else toast(msg); }
+    @Override public void onCoreNote(String msg) { if (msg.startsWith("__OPEN_CODE__:")) requestEnterCodeMode(msg.substring(14)); else if (msg.startsWith("__CS_ALERT__:")) { String raw = msg.substring(13); int nl = raw.indexOf(10); String tt = nl > 0 ? raw.substring(0, nl) : "Codespaces"; String bd = nl > 0 ? raw.substring(nl + 1) : raw; CodeUi.showConfirmDialog(this, tt, bd, "Tamam", null, () -> {}); } else if (msg.startsWith("DOM kaydedildi")) new AlertDialog.Builder(this).setTitle("DOM kaydedildi").setMessage(msg.replace("DOM kaydedildi", "").trim() + "\n\nBu dosyayı DOM Analizcisi modeline yükleyebilirsin.").setPositiveButton("Tamam", null).show(); else toast(msg); }
     @Override public boolean onCoreFileChooser(ValueCallback<Uri[]> cb, WebChromeClient.FileChooserParams p) { if (webFileCb != null) webFileCb.onReceiveValue(null); webFileCb = cb; try { startActivityForResult(p.createIntent(), REQ_WEBFILE); return true; } catch (Exception e) { webFileCb = null; return false; } }
     @Override public void onCoreFinish() { finish(); }
 
@@ -1536,20 +1536,36 @@ public class MainActivity extends Activity implements AppCore.UiBridge {
     private void refreshCodeUi() {
         if (modeTabs != null) modeTabs.setCode(core.codeMode);
         if (codeBar != null && core.ws != null) codeBar.update(core.codeMode, core.ws.getDisplayPath(), core.chat.codeAuto, core.codeMode && core.ws.canUndo());
-        if (csBar != null) csBar.update(core.cs.isBgActive(), core.cs.curCwd, core.cs.cfg.isAuto(), core.cs.running, core.cs.canUndo);
+        if (csBar != null) csBar.update(core.cs.isBarVisible(), core.cs.cfg.activeLabel(), core.cs.curCwd, core.cs.cfg.isAuto(), core.cs.running, core.cs.vmBusy, core.cs.vmStage, core.cs.canUndo, core.cs.mode);
         if (slashWrap != null && input != null) CodeUi.updateSlashBar(slashWrap, slashRow, input.getText().toString(), core.codeMode, codeHost());
     }
 
     private CsUi.Host csUiHost() { return new CsUi.Host() {
         public void onCsToggleAuto() { boolean na = !core.cs.cfg.isAuto(); core.cs.cfg.setAuto(na); refreshCodeUi(); core.updateNotif(); toast(na ? "Codespaces: Ozgur" : "Codespaces: Guvenli"); }
-        public void onCsConfig() { CsUi.showConfigDialog(MainActivity.this, core.cs, () -> { refreshCodeUi(); core.updateNotif(); if (!core.cs.mode) withStoragePerm(() -> core.cs.activate("")); }); }
-        public void onCsStop() { core.cs.stopRunning(); }
+        public void onCsConfig() { withStoragePerm(() -> CsMachinesUi.showMachinesDialog(MainActivity.this, core.cs, "", () -> { refreshCodeUi(); core.updateNotif(); })); }
+        public void onCsStop() { if (core.cs.vmBusy) core.cs.cancelVmOp(); else core.cs.stopRunning(); }
         public void onCsUndo() { core.cs.runUndo(); }
-        public void onCsExit() { if (core.generating || core.cs.running) { toast("Once aktif islemi durdur"); return; } core.cs.deactivate(true, !core.chat.msgs.isEmpty()); }
+        public void onCsExit() {
+            if (core.generating || core.cs.running) { toast("Once aktif islemi durdur"); return; }
+            if (core.cs.vmBusy) { core.cs.cancelVmOp(); return; }
+            if (!core.cs.mode) { core.cs.closeBarOnly(); return; }
+            CsProfiles.Machine am = core.cs.cfg.profiles.active();
+            String pat = core.cs.cfg.profiles.patFor(am);
+            if (am != null && !am.csName.isEmpty() && !pat.isEmpty()) CsMachinesUi.showExitChoice(MainActivity.this, core.cs, am, !core.chat.msgs.isEmpty(), () -> { refreshCodeUi(); core.updateNotif(); });
+            else core.cs.deactivate(true, !core.chat.msgs.isEmpty());
+        }
         public void onCsApprove(List<CsProtocol.Action> a, boolean sb, LinearLayout c) { core.cs.execute(a, sb, false, r -> CsUi.markCardDone(c, r, sb)); }
         public void onCsReject(LinearLayout c) { core.cs.clearPending(); CsUi.markCardRejected(c); }
     }; }
-    private void startCodespaces(final String t) { if (core.generating) { toast("Once yaniti bekle ya da durdur"); return; } if (core.codeMode) { toast("Once /chat ile Code modundan cik"); return; } withStoragePerm(() -> { if (!core.cs.cfg.isConfigured()) { CsUi.showConfigDialog(MainActivity.this, core.cs, () -> core.cs.activate(t)); return; } core.cs.activate(t); }); }
+    private void startCodespaces(final String t) {
+        if (core.generating) { toast("Once yaniti bekle ya da durdur"); return; }
+        if (core.codeMode) { toast("Once /chat ile Code modundan cik"); return; }
+        withStoragePerm(() -> {
+            if (core.cs.mode && t != null && !t.isEmpty()) { core.sendAgentTurn(t, t); return; }
+            core.cs.openBarOnly();
+            CsMachinesUi.showMachinesDialog(MainActivity.this, core.cs, t == null ? "" : t, () -> { refreshCodeUi(); core.updateNotif(); });
+        });
+    }
     private CodeUi.Host codeHost() {
         return new CodeUi.Host() {
             @Override public void onSelectTab(boolean code) { if (code && !core.codeMode) requestEnterCodeMode(null); else if (!code && core.codeMode) requestExitCodeMode(); }
@@ -1578,7 +1594,7 @@ public class MainActivity extends Activity implements AppCore.UiBridge {
         if (lo.equals("/codespaces") || lo.startsWith("/codespaces ") || lo.equals("/cs") || lo.startsWith("/cs ")) {
             int sp = typed.indexOf(32); String arg = sp > 0 ? typed.substring(sp + 1).trim() : ""; input.setText("");
             if (arg.equalsIgnoreCase("kapat") || arg.equalsIgnoreCase("off")) { if (core.cs.mode) core.cs.deactivate(true, !core.chat.msgs.isEmpty()); else toast("Codespaces modu kapali"); }
-            else if (arg.equalsIgnoreCase("ayar") || arg.equalsIgnoreCase("config")) { CsUi.showConfigDialog(this, core.cs, () -> { refreshCodeUi(); core.updateNotif(); }); }
+            else if (arg.equalsIgnoreCase("ayar") || arg.equalsIgnoreCase("config")) { withStoragePerm(() -> { core.cs.openBarOnly(); CsMachinesUi.showMachinesDialog(this, core.cs, "", () -> { refreshCodeUi(); core.updateNotif(); }); }); }
             else startCodespaces(arg);
             return true;
         }

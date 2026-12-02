@@ -3,11 +3,13 @@ import android.content.*;
 import java.util.Locale;
 public class CsConfig {
     private final SharedPreferences p;
-    public CsConfig(Context c) { p = c.getSharedPreferences("raphael_cs", Context.MODE_PRIVATE); }
-    public String getUrl() { return normUrl(p.getString("url", "")); }
-    public void setUrl(String u) { p.edit().putString("url", normUrl(u)).apply(); }
-    public String getToken() { return p.getString("token", "").trim(); }
-    public void setToken(String t) { p.edit().putString("token", t == null ? "" : t.trim()).apply(); }
+    public final CsProfiles profiles;
+    public CsConfig(Context c) { p = c.getSharedPreferences("raphael_cs", Context.MODE_PRIVATE); profiles = new CsProfiles(p); }
+    public String getUrl() { CsProfiles.Machine m = profiles.active(); return m != null && !m.bestUrl().isEmpty() ? m.bestUrl() : normUrl(p.getString("url", "")); }
+    public void setUrl(String u) { String nu = normUrl(u); p.edit().putString("url", nu).apply(); CsProfiles.Machine m = profiles.active(); if (m != null) { m.url = nu; m.tunnelUrl = ""; profiles.saveMachine(m); } }
+    public String getToken() { CsProfiles.Machine m = profiles.active(); return m != null && !m.token.isEmpty() ? m.token.trim() : p.getString("token", "").trim(); }
+    public void setToken(String t) { String nt = t == null ? "" : t.trim(); p.edit().putString("token", nt).apply(); CsProfiles.Machine m = profiles.active(); if (m != null) { m.token = nt; profiles.saveMachine(m); } }
+    public String activeLabel() { CsProfiles.Machine m = profiles.active(); return m != null ? m.display() : ""; }
     public boolean isAuto() { return p.getBoolean("auto", false); }
     public void setAuto(boolean a) { p.edit().putBoolean("auto", a).apply(); }
     public boolean isUnlimited() { return p.getBoolean("unlimited", false); }
