@@ -39,6 +39,7 @@ Android (native Java) hafif AI sohbet kabuğu. Gemini (`gemini.google.com`) ve A
 - AI sohbetine `.js/.xml/.sh` dahil tek `.txt` almak için: `{ for f in build.sh build.gradle settings.gradle gradle.properties app/build.gradle app/src/main/AndroidManifest.xml app/src/main/res/values/styles.xml app/src/main/assets/js/*.js app/src/main/java/com/raphael/app/*.java app/src/main/java/com/raphael/app/*/*.java; do echo "=== $f ==="; cat "$f"; done; } > tum_kod.txt`
 
 ## Dosya Haritası
+- `server/`: Uzak Codespaces sunucusu (`server.py`, `csctl.sh`, `gist_sync.py`, `install.sh`, `README.md`).
 - `codespaces/`: `CsConfig`, `CsProfiles`, `CsClient`, `CsGhApi`, `CsManager`, `CsProtocol`, `CsUi`, `CsMachinesUi` (coklu PAT, canli VM kontrolu, Gist tunel, MCP).
 - `MainActivity.java`: `AppCore.UiBridge` arayüzü, sohbet/web/Code ekranları, arka plan akış restorasyonu, web'den sohbet alma, doğrudan `Download/` kayıt.
 - `core/AppCore.java` & `RaphaelService.java`: Tekil oturum/durum yöneticisi, `WakeLock` ve kalıcı foreground bildirim servisi.
