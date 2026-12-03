@@ -9,7 +9,7 @@ Android (native Java) hafif AI sohbet kabuğu. Gemini (`gemini.google.com`) ve A
 
 ## v6.0 Yenilikler
 - Codespaces Kontrol Merkezi: Coklu GitHub hesabi (PAT) ve makine profili yonetimi; /codespaces acilisinda canli durum taramasi, onayli API Start/Stop.
-- Tarayicisiz Baglanti Koprusu: cloudflared quick tunnel + gizli GitHub Gist (raphael-cs-tunnels) senkronizasyonu ve .devcontainer/devcontainer.json.
+- Tarayicisiz Baglanti Koprusu: Microsoft devtunnel (kalici URL) + cloudflared (yedek) + gizli GitHub Gist (raphael-cs-tunnels) senkronizasyonu ve .devcontainer/devcontainer.json.
 
 ## v5.0 Yenilikler
 - Raphael Code Dosya Alma & ZIP: @attach (dosya, gorsel veya 8 dosyaya kadar klasor yukleme) ve @zip (geri alma destekli paketleme).

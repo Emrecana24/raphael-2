@@ -69,7 +69,7 @@ public class CsManager {
                 if (seq != vmSeq) return;
                 if (ok && "Available".equalsIgnoreCase(st)) { vmStep(seq, "VM acik, sunucu/tunel kontrol ediliyor..." + gistWarn, cb); waitHealth(seq, acc, useGid, m, task, System.currentTimeMillis(), cb); return; }
                 if (ok && ("Starting".equalsIgnoreCase(st) || "Queued".equalsIgnoreCase(st) || "Rebuilding".equalsIgnoreCase(st))) { vmStep(seq, "VM aciliyor (" + st + ")...", cb); waitVm(seq, acc, useGid, m, task, System.currentTimeMillis(), cb); return; }
-                m.tunnelUrl = ""; cfg.profiles.saveMachine(m);
+                if (!m.tunnelUrl.contains("devtunnels.ms")) { m.tunnelUrl = ""; cfg.profiles.saveMachine(m); }
                 vmStep(seq, "Codespace baslatiliyor...", cb);
                 CsGhApi.startCodespace(pat, m.csName, (ok2, st2, msg2) -> {
                     if (seq != vmSeq) return;

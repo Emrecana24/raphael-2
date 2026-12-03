@@ -141,7 +141,7 @@ public class CsGhApi {
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(CsConfig.normUrl(baseUrl) + "/cs/set_gist").openConnection();
                 c.setInstanceFollowRedirects(false); c.setConnectTimeout(6000); c.setReadTimeout(8000);
-                c.setRequestMethod("POST"); c.setRequestProperty("Authorization", "Bearer " + token.trim());
+                c.setRequestMethod("POST"); c.setRequestProperty("Authorization", "Bearer " + token.trim()); c.setRequestProperty("X-Raphael-Auth", "Bearer " + token.trim()); c.setRequestProperty("X-Tunnel-Skip-AntiPhishing-Page", "true");
                 c.setRequestProperty("Content-Type", "application/json; charset=utf-8"); c.setDoOutput(true);
                 try (OutputStream o = c.getOutputStream()) { o.write(new JSONObject().put("gist_id", gistId).put("pat", pat).toString().getBytes("UTF-8")); }
                 c.getResponseCode(); c.disconnect();
@@ -153,7 +153,7 @@ public class CsGhApi {
         try {
             HttpURLConnection c = (HttpURLConnection) new URL(CsConfig.normUrl(u) + "/health").openConnection();
             c.setInstanceFollowRedirects(false); c.setConnectTimeout(5000); c.setReadTimeout(7000);
-            c.setRequestMethod("GET"); c.setRequestProperty("Authorization", "Bearer " + tk.trim()); c.setRequestProperty("Accept", "application/json");
+            c.setRequestMethod("GET"); c.setRequestProperty("Authorization", "Bearer " + tk.trim()); c.setRequestProperty("X-Raphael-Auth", "Bearer " + tk.trim()); c.setRequestProperty("X-Tunnel-Skip-AntiPhishing-Page", "true"); c.setRequestProperty("Accept", "application/json");
             int code = c.getResponseCode(); InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             if (in != null) { byte[] bf = new byte[4096]; int n; while ((n = in.read(bf)) > 0) bo.write(bf, 0, n); in.close(); }

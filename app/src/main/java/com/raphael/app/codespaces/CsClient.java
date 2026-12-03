@@ -11,7 +11,7 @@ public class CsClient {
     private static JSONObject req(String u, String tk, String m, String p, JSONObject b, int ms) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(u + p).openConnection();
         c.setInstanceFollowRedirects(false); c.setConnectTimeout(10000); c.setReadTimeout(ms);
-        c.setRequestMethod(m); c.setRequestProperty("Authorization", "Bearer " + tk); c.setRequestProperty("Accept", "application/json");
+        c.setRequestMethod(m); c.setRequestProperty("Authorization", "Bearer " + tk); c.setRequestProperty("X-Raphael-Auth", "Bearer " + tk); c.setRequestProperty("X-Tunnel-Skip-AntiPhishing-Page", "true"); c.setRequestProperty("Accept", "application/json");
         if (b != null) { c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json; charset=utf-8"); try (OutputStream o = c.getOutputStream()) { o.write(b.toString().getBytes("UTF-8")); } }
         int code = c.getResponseCode(); InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
@@ -70,7 +70,7 @@ public class CsClient {
             File tmp = new File(dst.getPath() + ".tmp");
             HttpURLConnection c = (HttpURLConnection) new URL(u + "/fs/pull_file").openConnection();
             c.setInstanceFollowRedirects(false); c.setConnectTimeout(10000); c.setReadTimeout(45000);
-            c.setRequestMethod("POST"); c.setRequestProperty("Authorization", "Bearer " + tk); c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            c.setRequestMethod("POST"); c.setRequestProperty("Authorization", "Bearer " + tk); c.setRequestProperty("X-Raphael-Auth", "Bearer " + tk); c.setRequestProperty("X-Tunnel-Skip-AntiPhishing-Page", "true"); c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             c.setDoOutput(true); try (OutputStream o = c.getOutputStream()) { o.write(new JSONObject().put("path", rpath).toString().getBytes("UTF-8")); }
             int code = c.getResponseCode();
             if (code != 200) { InputStream es = c.getErrorStream(); ByteArrayOutputStream bo = new ByteArrayOutputStream(); if (es != null) { byte[] bf = new byte[4096]; int n; while ((n = es.read(bf)) > 0) bo.write(bf, 0, n); es.close(); } c.disconnect(); String s = bo.toString("UTF-8").trim(); JSONObject jr = s.startsWith("{") ? new JSONObject(s) : null; return errMsg(code, jr, null); }
