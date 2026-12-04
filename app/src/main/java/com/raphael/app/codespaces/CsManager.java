@@ -48,15 +48,106 @@ public class CsManager {
         });
     }
     public void connectMachine(CsProfiles.Machine m, String liveUrl, String cfUrl, String task) {
+        connectMachine(m, liveUrl, cfUrl, "", task);
+    }
+    public void connectMachine(CsProfiles.Machine m, String liveUrl, String cfUrl, String cwd, String task) {
         if (m == null) return;
+        if (cwd != null && !cwd.isEmpty()) curCwd = cwd;
         if (cfUrl != null && !cfUrl.isEmpty()) m.tunnelUrl = cfUrl; else if (liveUrl != null && !liveUrl.isEmpty() && !liveUrl.equals(m.url)) m.tunnelUrl = liveUrl;
         cfg.profiles.saveMachine(m); cfg.profiles.setActive(m.id); panelOpen = true; syncServerGist(m); activate(task);
+    }
+    public void startOnly(final CsProfiles.Machine m, final VmCb cb) {
+        if (m == null || m.csName.isEmpty()) { if (cb != null) cb.onDone(false, "Codespace adi eksik"); return; }
+        final CsProfiles.Account acc = cfg.profiles.accountFor(m); final String pat = acc == null ? "" : acc.pat;
+        if (pat.isEmpty()) { if (cb != null) cb.onDone(false, "GitHub PAT gerekli"); return; }
+        final int seq = ++vmSeq; vmBusy = true; panelOpen = true; lastVmErr = ""; vmStage = "Codespace kontrol ediliyor...";
+        host.csAcquireWake(); host.csUiChanged(); host.csUpdateStatus(); if (cb != null) cb.onStep(vmStage);
+        CsGhApi.getCodespace(pat, m.csName, (ok, st, msg) -> {
+            if (seq != vmSeq) return;
+            if (ok && "Available".equalsIgnoreCase(st)) { vmEnd(seq, true, "Codespace VM acik (sunucusuz): " + m.display(), cb); return; }
+            if (ok && ("Starting".equalsIgnoreCase(st) || "Queued".equalsIgnoreCase(st) || "Rebuilding".equalsIgnoreCase(st))) {
+                vmStep(seq, "VM aciliyor (" + st + ")...", cb); waitVmOnly(seq, pat, m.csName, m.display(), System.currentTimeMillis(), cb); return;
+            }
+            vmStep(seq, "Codespace aktiflestiriliyor...", cb);
+            CsGhApi.startCodespace(pat, m.csName, (ok2, st2, msg2) -> {
+                if (seq != vmSeq) return;
+                if (!ok2) { vmEnd(seq, false, msg2, cb); return; }
+                vmStep(seq, "VM baslatildi (" + st2 + "), acilmasi bekleniyor...", cb);
+                waitVmOnly(seq, pat, m.csName, m.display(), System.currentTimeMillis(), cb);
+            });
+        });
+    }
+    private void waitVmOnly(final int seq, final String pat, final String csName, final String label, final long t0, final VmCb cb) {
+        h.postDelayed(() -> {
+            if (seq != vmSeq) return;
+            long sec = (System.currentTimeMillis() - t0) / 1000;
+            if (sec > 240) { vmEnd(seq, false, "VM acilma zaman asimi (240 sn)", cb); return; }
+            CsGhApi.getCodespace(pat, csName, (ok, st, msg) -> {
+                if (seq != vmSeq) return;
+                if (!ok) { vmStep(seq, "Durum soruluyor (" + msg + ") " + sec + " sn", cb); waitVmOnly(seq, pat, csName, label, t0, cb); return; }
+                if ("Available".equalsIgnoreCase(st)) { vmEnd(seq, true, "Codespace aktif (sunucusuz): " + label, cb); return; }
+                if ("Shutdown".equalsIgnoreCase(st) || "Stopped".equalsIgnoreCase(st)) { vmEnd(seq, false, "VM acilamadi (" + st + ")", cb); return; }
+                vmStep(seq, "VM aciliyor (" + st + ")... " + sec + " sn", cb); waitVmOnly(seq, pat, csName, label, t0, cb);
+            });
+        }, 3500);
+    }
+    public void createAndStartCodespace(final CsProfiles.Account acc, final CsGhApi.RepoInfo repo, final String branch, final String machineType, final boolean withServer, final boolean commitDev, final boolean emptyRepo, final String devPath, final String task, final VmCb cb) {
+        if (acc == null || acc.pat.isEmpty() || repo == null) { if (cb != null) cb.onDone(false, "Hesap veya repo eksik"); return; }
+        final int seq = ++vmSeq; vmBusy = true; panelOpen = true; lastVmErr = "";
+        vmStage = withServer ? "Gist tunel kontrol ediliyor..." : "Codespace olusturuluyor (sunucusuz)...";
+        host.csAcquireWake(); host.csUiChanged(); host.csUpdateStatus(); if (cb != null) cb.onStep(vmStage);
+        if (!withServer) {
+            CsGhApi.createCodespace(acc.pat, repo.owner, repo.name, branch, machineType, "", "", (ok, cs, msg) -> {
+                if (seq != vmSeq) return;
+                if (!ok || cs == null) { vmEnd(seq, false, msg, cb); return; }
+                vmStep(seq, "VM olusturuldu (" + cs.name + "), acilmasi bekleniyor...", cb);
+                waitVmOnly(seq, acc.pat, cs.name, repo.name, System.currentTimeMillis(), cb);
+            });
+            return;
+        }
+        acc.ensureSeed(); cfg.profiles.saveAccount(acc);
+        CsGhApi.ensureTunnelGist(acc.pat, acc.gistId, (gok, gid, gmsg) -> {
+            if (seq != vmSeq) return;
+            if (!gok || gid.isEmpty()) { vmEnd(seq, false, "Gist hazirlanamadi: " + gmsg, cb); return; }
+            if (!gid.equals(acc.gistId)) { acc.gistId = gid; cfg.profiles.saveAccount(acc); }
+            vmStep(seq, "Boot sirri (RPH_CS_BOOT) sifrelenip yaziliyor...", cb);
+            CsGhApi.ensureBootSecret(acc.pat, acc.bootSeed, gid, repo.id, (sok, smsg) -> {
+                if (seq != vmSeq) return;
+                if (!sok) { vmEnd(seq, false, smsg, cb); return; }
+                Runnable doCreate = () -> {
+                    if (seq != vmSeq) return;
+                    vmStep(seq, "Codespace olusturuluyor (" + repo.name + ")...", cb);
+                    CsGhApi.createCodespace(acc.pat, repo.owner, repo.name, branch, machineType, devPath, "", (cok, rcs, cmsg) -> {
+                        if (seq != vmSeq) return;
+                        if (!cok || rcs == null || rcs.name.isEmpty()) { vmEnd(seq, false, cmsg, cb); return; }
+                        CsProfiles.Machine m = new CsProfiles.Machine();
+                        m.label = repo.name; m.csName = rcs.name; m.repo = repo.fullName; m.accountId = acc.id;
+                        m.url = CsProfiles.defUrl(rcs.name); m.token = acc.deriveToken(rcs.name);
+                        cfg.profiles.saveMachine(m); cfg.profiles.setActive(m.id);
+                        vmStep(seq, "VM olusturuldu (" + rcs.name + "), acilmasi bekleniyor...", cb);
+                        waitVm(seq, acc, gid, m, task, System.currentTimeMillis(), 210, cb);
+                    });
+                };
+                if (commitDev) {
+                    vmStep(seq, "Repoya .devcontainer ekleniyor...", cb);
+                    CsGhApi.commitDevcontainer(acc.pat, repo.owner, repo.name, branch, emptyRepo, devPath, (dok, dmsg) -> {
+                        if (seq != vmSeq) return;
+                        if (!dok) { vmEnd(seq, false, "Devcontainer eklenemedi: " + dmsg, cb); return; }
+                        h.postDelayed(doCreate, 1500);
+                    });
+                } else doCreate.run();
+            });
+        });
     }
     public void startAndConnect(final CsProfiles.Machine m, final String task, final VmCb cb) {
         if (m == null || m.csName.isEmpty()) { if (cb != null) cb.onDone(false, "Codespace adi eksik"); return; }
         final CsProfiles.Account acc = cfg.profiles.accountFor(m); final String pat = acc == null ? "" : acc.pat;
         if (pat.isEmpty()) { if (cb != null) cb.onDone(false, "Bu makine icin GitHub PAT gerekli"); return; }
         if (m.url.isEmpty() && m.tunnelUrl.isEmpty()) m.url = CsProfiles.defUrl(m.csName);
+        if (m.token.isEmpty() && acc != null && !acc.bootSeed.isEmpty()) {
+            String dt = acc.deriveToken(m.csName);
+            if (!dt.isEmpty()) { m.token = dt; cfg.profiles.saveMachine(m); }
+        }
         if (m.token.isEmpty()) { if (cb != null) cb.onDone(false, "Once makine icin Sunucu Tokeni kaydedin"); return; }
         final int seq = ++vmSeq; vmBusy = true; panelOpen = true; lastVmErr = ""; vmStage = "Codespace durumu kontrol ediliyor...";
         host.csAcquireWake(); host.csUiChanged(); host.csUpdateStatus(); if (cb != null) cb.onStep(vmStage);
@@ -67,15 +158,15 @@ public class CsManager {
             final String gistWarn = gok ? "" : " (Gist yok: " + gmsg + ")";
             CsGhApi.getCodespace(pat, m.csName, (ok, st, msg) -> {
                 if (seq != vmSeq) return;
-                if (ok && "Available".equalsIgnoreCase(st)) { vmStep(seq, "VM acik, sunucu/tunel kontrol ediliyor..." + gistWarn, cb); waitHealth(seq, acc, useGid, m, task, System.currentTimeMillis(), cb); return; }
-                if (ok && ("Starting".equalsIgnoreCase(st) || "Queued".equalsIgnoreCase(st) || "Rebuilding".equalsIgnoreCase(st))) { vmStep(seq, "VM aciliyor (" + st + ")...", cb); waitVm(seq, acc, useGid, m, task, System.currentTimeMillis(), cb); return; }
+                if (ok && "Available".equalsIgnoreCase(st)) { vmStep(seq, "VM acik, sunucu/tunel kontrol ediliyor..." + gistWarn, cb); waitHealth(seq, acc, useGid, m, task, System.currentTimeMillis(), 95, cb); return; }
+                if (ok && ("Starting".equalsIgnoreCase(st) || "Queued".equalsIgnoreCase(st) || "Rebuilding".equalsIgnoreCase(st) || "Creating".equalsIgnoreCase(st))) { vmStep(seq, "VM aciliyor (" + st + ")...", cb); waitVm(seq, acc, useGid, m, task, System.currentTimeMillis(), 120, cb); return; }
                 if (!m.tunnelUrl.contains("devtunnels.ms")) { m.tunnelUrl = ""; cfg.profiles.saveMachine(m); }
                 vmStep(seq, "Codespace baslatiliyor...", cb);
                 CsGhApi.startCodespace(pat, m.csName, (ok2, st2, msg2) -> {
                     if (seq != vmSeq) return;
                     if (!ok2) { vmEnd(seq, false, msg2, cb); return; }
                     vmStep(seq, "VM baslatildi (" + st2 + "), acilmasi bekleniyor...", cb);
-                    waitVm(seq, acc, useGid, m, task, System.currentTimeMillis(), cb);
+                    waitVm(seq, acc, useGid, m, task, System.currentTimeMillis(), 120, cb);
                 });
             });
         });
@@ -88,21 +179,21 @@ public class CsManager {
         if (cb != null) cb.onDone(ok, msg);
         if (!ok) host.csAlert("Codespaces Hatasi", msg);
     }
-    private void waitVm(final int seq, final CsProfiles.Account acc, final String gid, final CsProfiles.Machine m, final String task, final long t0, final VmCb cb) {
+    private void waitVm(final int seq, final CsProfiles.Account acc, final String gid, final CsProfiles.Machine m, final String task, final long t0, final int healthMaxSec, final VmCb cb) {
         h.postDelayed(() -> {
             if (seq != vmSeq) return;
             long sec = (System.currentTimeMillis() - t0) / 1000;
             if (sec > 240) { vmEnd(seq, false, "VM acilma zaman asimi (240 sn)", cb); return; }
             CsGhApi.getCodespace(acc.pat, m.csName, (ok, st, msg) -> {
                 if (seq != vmSeq) return;
-                if (!ok) { vmStep(seq, "Durum tekrar soruluyor (" + msg + ") " + sec + " sn", cb); waitVm(seq, acc, gid, m, task, t0, cb); return; }
-                if ("Available".equalsIgnoreCase(st)) { vmStep(seq, "VM acildi! Tunel/sunucu bekleniyor...", cb); waitHealth(seq, acc, gid, m, task, System.currentTimeMillis(), cb); return; }
+                if (!ok) { vmStep(seq, "Durum tekrar soruluyor (" + msg + ") " + sec + " sn", cb); waitVm(seq, acc, gid, m, task, t0, healthMaxSec, cb); return; }
+                if ("Available".equalsIgnoreCase(st)) { vmStep(seq, "VM acildi! Sunucu ve tunel kuruluyor...", cb); waitHealth(seq, acc, gid, m, task, System.currentTimeMillis(), healthMaxSec, cb); return; }
                 if ("Shutdown".equalsIgnoreCase(st) || "Stopped".equalsIgnoreCase(st)) { vmEnd(seq, false, "VM baslatilamadi (" + st + ")", cb); return; }
-                vmStep(seq, "VM aciliyor (" + st + ")... " + sec + " sn", cb); waitVm(seq, acc, gid, m, task, t0, cb);
+                vmStep(seq, "VM aciliyor (" + st + ")... " + sec + " sn", cb); waitVm(seq, acc, gid, m, task, t0, healthMaxSec, cb);
             });
         }, 3500);
     }
-    private void waitHealth(final int seq, final CsProfiles.Account acc, final String gid, final CsProfiles.Machine m, final String task, final long t0, final VmCb cb) {
+    private void waitHealth(final int seq, final CsProfiles.Account acc, final String gid, final CsProfiles.Machine m, final String task, final long t0, final int maxWaitSec, final VmCb cb) {
         if (seq != vmSeq) return;
         final long sec = (System.currentTimeMillis() - t0) / 1000;
         Runnable tryEndpoints = () -> {
@@ -115,9 +206,9 @@ public class CsManager {
                     CsGhApi.healthCheck(cand2, m.token, (ok2, cwd2, undo2, cf2, msg2) -> {
                         if (seq != vmSeq) return;
                         if (ok2) { onHealthHit(seq, m, cand2, cf2, cwd2, undo2, task, cb); return; }
-                        afterHealthMiss(seq, acc, gid, m, task, t0, sec, msg, cb);
+                        afterHealthMiss(seq, acc, gid, m, task, t0, sec, maxWaitSec, msg, cb);
                     });
-                } else afterHealthMiss(seq, acc, gid, m, task, t0, sec, msg, cb);
+                } else afterHealthMiss(seq, acc, gid, m, task, t0, sec, maxWaitSec, msg, cb);
             });
         };
         if (!gid.isEmpty() && acc != null && !acc.pat.isEmpty()) {
@@ -141,10 +232,10 @@ public class CsManager {
         if (cb != null) cb.onDone(true, "Baglandi: " + m.display());
         if (!host.csIsGenerating()) activate(task); else if (!running) host.csReleaseWake();
     }
-    private void afterHealthMiss(int seq, CsProfiles.Account acc, String gid, CsProfiles.Machine m, String task, long t0, long sec, String msg, VmCb cb) {
-        if (sec > 95) { vmEnd(seq, false, "VM acik ama sunucu/tunel yanit vermedi (" + msg + ")" + (gid.isEmpty() ? ". PAT gist izni gerekebilir." : ""), cb); return; }
-        vmStep(seq, "Tunel/sunucu bekleniyor (" + msg + ")... " + sec + " sn", cb);
-        h.postDelayed(() -> waitHealth(seq, acc, gid, m, task, t0, cb), 3500);
+    private void afterHealthMiss(int seq, CsProfiles.Account acc, String gid, CsProfiles.Machine m, String task, long t0, long sec, int maxWaitSec, String msg, VmCb cb) {
+        if (sec > maxWaitSec) { vmEnd(seq, false, "VM acik ama sunucu/tunel yanit vermedi (" + msg + ")" + (gid.isEmpty() ? ". PAT gist izni gerekebilir." : ""), cb); return; }
+        vmStep(seq, "Sunucu/tunel bekleniyor (" + msg + ")... " + sec + " sn", cb);
+        h.postDelayed(() -> waitHealth(seq, acc, gid, m, task, t0, maxWaitSec, cb), 3500);
     }
     public void stopMachine(final CsProfiles.Machine m, final VmCb cb) {
         if (m == null || m.csName.isEmpty()) { if (cb != null) cb.onDone(false, "Codespace adi eksik"); return; }
@@ -154,6 +245,17 @@ public class CsManager {
         final int seq = ++vmSeq; vmBusy = true; panelOpen = true; vmStage = "Codespace durduruluyor...";
         host.csUiChanged(); host.csUpdateStatus(); if (cb != null) cb.onStep(vmStage);
         CsGhApi.stopCodespace(pat, m.csName, (ok, st, msg) -> vmEnd(seq, ok, ok ? "Codespace durduruluyor (" + st + ")" : msg, cb));
+    }
+    public void deleteMachine(final CsProfiles.Machine m, final VmCb cb) {
+        if (m == null || m.csName.isEmpty()) { if (cb != null) cb.onDone(false, "Codespace adi eksik"); return; }
+        String pat = cfg.profiles.patFor(m); if (pat.isEmpty()) { if (cb != null) cb.onDone(false, "GitHub PAT gerekli"); return; }
+        if (mode && m.id.equals(cfg.profiles.activeId())) deactivate(false, false);
+        final int seq = ++vmSeq; vmBusy = true; panelOpen = true; vmStage = "Codespace siliniyor...";
+        host.csUiChanged(); host.csUpdateStatus(); if (cb != null) cb.onStep(vmStage);
+        CsGhApi.deleteCodespace(pat, m.csName, (ok, st, msg) -> {
+            if (ok && !m.id.isEmpty()) cfg.profiles.deleteMachine(m.id);
+            vmEnd(seq, ok, ok ? "Codespace silindi: " + m.display() : msg, cb);
+        });
     }
     public void cancelVmOp() { vmSeq++; vmBusy = false; vmStage = ""; if (!host.csIsGenerating() && !running) host.csReleaseWake(); host.csUiChanged(); host.csUpdateStatus(); }
     public void activate(String task) {

@@ -4,11 +4,15 @@ import org.json.*;
 import java.util.*;
 public class CsProfiles {
     public static class Account {
-        public String id="",label="",pat="",login="",scopes="",gistId="";
-        public JSONObject toJson() throws Exception { return new JSONObject().put("id",id).put("label",label).put("pat",pat).put("login",login).put("scopes",scopes).put("gistId",gistId); }
-        public static Account from(JSONObject o) { Account a=new Account(); a.id=o.optString("id",""); a.label=o.optString("label",""); a.pat=o.optString("pat",""); a.login=o.optString("login",""); a.scopes=o.optString("scopes",""); a.gistId=o.optString("gistId",""); return a; }
+        public String id="",label="",pat="",login="",scopes="",gistId="",bootSeed="";
+        public JSONObject toJson() throws Exception { return new JSONObject().put("id",id).put("label",label).put("pat",pat).put("login",login).put("scopes",scopes).put("gistId",gistId).put("bootSeed",bootSeed); }
+        public static Account from(JSONObject o) { Account a=new Account(); a.id=o.optString("id",""); a.label=o.optString("label",""); a.pat=o.optString("pat",""); a.login=o.optString("login",""); a.scopes=o.optString("scopes",""); a.gistId=o.optString("gistId",""); a.bootSeed=o.optString("bootSeed",""); return a; }
         public String display() { String n=label.isEmpty()?(login.isEmpty()?"GitHub":login):label; return !login.isEmpty()&&!n.equals(login)?n+" (@"+login+")":n; }
         public boolean needsGistScope() { return !scopes.isEmpty()&&!"fine-grained".equals(scopes)&&!scopes.contains("gist"); }
+        public boolean needsRepoScope() { return !scopes.isEmpty()&&!"fine-grained".equals(scopes)&&!scopes.contains("repo"); }
+        public boolean needsCodespaceScope() { return !scopes.isEmpty()&&!"fine-grained".equals(scopes)&&!scopes.contains("codespace"); }
+        public String ensureSeed() { if (bootSeed == null || bootSeed.trim().isEmpty()) bootSeed = CsCrypto.randomSeed(); return bootSeed; }
+        public String deriveToken(String csName) { return CsCrypto.deriveToken(bootSeed, csName); }
     }
     public static class Machine {
         public String id="",label="",csName="",repo="",accountId="",url="",tunnelUrl="",token="";

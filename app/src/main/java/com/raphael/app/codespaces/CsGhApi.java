@@ -7,8 +7,11 @@ import java.util.*;
 public class CsGhApi {
     public static final int ST_UNKNOWN = 0, ST_OFF = 1, ST_VM_UP = 2, ST_READY = 3, ST_CLOSING = 4;
     public static class RemoteCs { public String name="", displayName="", state="", repo="", machineDesc="", webUrl="", accountId="", accountLogin=""; }
-    public static class MachineStatus { public int st = ST_UNKNOWN; public String vmState="", detail="", cwd="", liveUrl="", cfUrl=""; public int undo = 0; }
+    public static class MachineStatus { public int st = ST_UNKNOWN; public String vmState="", detail="", cwd="", liveUrl="", cfUrl="", usedToken=""; public int undo = 0; public boolean noServer = false, badToken = false; }
     public static class TunnelInfo { public String url=""; public long ts=0; }
+    public static class RepoInfo { public long id=0; public String name="", fullName="", owner="", defaultBranch="main", description="", language="", htmlUrl="", updatedAt=""; public boolean isPrivate=false, isEmpty=false; }
+    public static class MachineType { public String name="", displayName=""; public int cpus=0, memGb=0, diskGb=0; }
+    public static class DevStatus { public boolean emptyRepo=false, exists=false, hasRaphael=false; public String devPath=".devcontainer/devcontainer.json"; public List<String> branches = new ArrayList<>(); }
     public interface PatCb { void done(boolean ok, String login, String scopes, String msg); }
     public interface ListCb { void done(boolean ok, List<RemoteCs> list, String msg); }
     public interface StateCb { void done(boolean ok, String state, String msg); }
@@ -16,6 +19,12 @@ public class CsGhApi {
     public interface HealthCb { void done(boolean ok, String cwd, int undo, String cfUrl, String msg); }
     public interface GistCb { void done(boolean ok, String gistId, String msg); }
     public interface MapCb { void done(boolean ok, Map<String, TunnelInfo> map, String msg); }
+    public interface RepoListCb { void done(boolean ok, List<RepoInfo> list, boolean hasMore, String msg); }
+    public interface RepoCb { void done(boolean ok, RepoInfo repo, String msg); }
+    public interface MachineTypesCb { void done(boolean ok, List<MachineType> list, String msg); }
+    public interface DevCb { void done(boolean ok, DevStatus st, String msg); }
+    public interface CreateCsCb { void done(boolean ok, RemoteCs cs, String msg); }
+    public interface BoolCb { void done(boolean ok, String msg); }
     private static class GhRes { int code; String body="", scopes=""; JSONObject obj; }
     private static GhRes ghReqRaw(String pat, String m, String p, JSONObject b, int ms) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL("https://api.github.com" + p).openConnection();
@@ -24,7 +33,7 @@ public class CsGhApi {
         c.setRequestProperty("Accept", "application/vnd.github+json"); c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
         c.setRequestProperty("User-Agent", "Raphael-Android");
         if (b != null) { c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json; charset=utf-8"); try (OutputStream o = c.getOutputStream()) { o.write(b.toString().getBytes("UTF-8")); } }
-        else if ("POST".equals(m)) { c.setDoOutput(true); c.setFixedLengthStreamingMode(0); }
+        else if ("POST".equals(m) || "PUT".equals(m)) { c.setDoOutput(true); c.setFixedLengthStreamingMode(0); }
         GhRes res = new GhRes(); res.code = c.getResponseCode();
         String sc = c.getHeaderField("X-OAuth-Scopes"); res.scopes = sc == null ? "" : sc;
         InputStream in = res.code < 400 ? c.getInputStream() : c.getErrorStream();
@@ -41,6 +50,8 @@ public class CsGhApi {
         String m = r != null ? r.optString("message", "") : "";
         return m.isEmpty() ? "HTTP " + c : m + " (" + c + ")";
     }
+    private static String encSeg(String s) { try { return URLEncoder.encode(s, "UTF-8").replace("+", "%20"); } catch (Exception e) { return s; } }
+    private static String encPath(String p) { String[] ps = p.split("/"); StringBuilder sb = new StringBuilder(); for (int i = 0; i < ps.length; i++) { if (i > 0) sb.append("/"); sb.append(encSeg(ps[i])); } return sb.toString(); }
     public static void testPat(final String pat, final PatCb cb) {
         final Handler h = new Handler(Looper.getMainLooper());
         if (pat == null || pat.trim().isEmpty()) { cb.done(false, "", "", "PAT bos"); return; }
@@ -61,35 +72,279 @@ public class CsGhApi {
                 if (r.code != 200) { h.post(() -> cb.done(false, Collections.emptyList(), ghErr(r.code, r.obj, null))); return; }
                 JSONArray arr = r.obj.optJSONArray("codespaces"); List<RemoteCs> out = new ArrayList<>();
                 if (arr != null) for (int i = 0; i < arr.length(); i++) {
-                    JSONObject o = arr.getJSONObject(i); RemoteCs cs = new RemoteCs();
-                    cs.name = o.optString("name", ""); cs.displayName = o.optString("display_name", ""); cs.state = o.optString("state", "");
-                    JSONObject rp = o.optJSONObject("repository"); cs.repo = rp != null ? rp.optString("full_name", "") : "";
-                    JSONObject mc = o.optJSONObject("machine"); cs.machineDesc = mc != null ? mc.optString("display_name", "") : "";
-                    cs.webUrl = o.optString("web_url", ""); cs.accountId = accId == null ? "" : accId; cs.accountLogin = accLogin == null ? "" : accLogin;
+                    RemoteCs cs = parseCs(arr.getJSONObject(i), accId, accLogin);
                     if (!cs.name.isEmpty()) out.add(cs);
                 }
                 h.post(() -> cb.done(true, out, "OK"));
             } catch (Exception e) { h.post(() -> cb.done(false, Collections.emptyList(), ghErr(0, null, e))); }
         }).start();
     }
+    private static RemoteCs parseCs(JSONObject o, String accId, String accLogin) {
+        RemoteCs cs = new RemoteCs();
+        cs.name = o.optString("name", ""); cs.displayName = o.optString("display_name", ""); cs.state = o.optString("state", "");
+        JSONObject rp = o.optJSONObject("repository"); cs.repo = rp != null ? rp.optString("full_name", "") : "";
+        JSONObject mc = o.optJSONObject("machine"); cs.machineDesc = mc != null ? mc.optString("display_name", "") : "";
+        cs.webUrl = o.optString("web_url", ""); cs.accountId = accId == null ? "" : accId; cs.accountLogin = accLogin == null ? "" : accLogin;
+        return cs;
+    }
+    private static RepoInfo parseRepo(JSONObject o) {
+        RepoInfo rp = new RepoInfo();
+        rp.id = o.optLong("id", 0); rp.name = o.optString("name", ""); rp.fullName = o.optString("full_name", "");
+        JSONObject ow = o.optJSONObject("owner"); rp.owner = ow != null ? ow.optString("login", "") : "";
+        rp.defaultBranch = o.optString("default_branch", "main"); if (rp.defaultBranch.isEmpty()) rp.defaultBranch = "main";
+        rp.description = o.isNull("description") ? "" : o.optString("description", "");
+        rp.language = o.isNull("language") ? "" : o.optString("language", "");
+        rp.isPrivate = o.optBoolean("private", false); rp.isEmpty = o.optLong("size", 0) == 0;
+        rp.htmlUrl = o.optString("html_url", ""); rp.updatedAt = o.optString("updated_at", "");
+        return rp;
+    }
+    public static void listRepos(final String pat, final int page, final RepoListCb cb) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        if (pat == null || pat.trim().isEmpty()) { cb.done(false, Collections.emptyList(), false, "PAT bos"); return; }
+        new Thread(() -> {
+            try {
+                GhRes r = ghReqRaw(pat, "GET", "/user/repos?per_page=100&page=" + Math.max(1, page) + "&sort=updated&affiliation=owner,collaborator", null, 15000);
+                if (r.code != 200 || !r.body.startsWith("[")) { h.post(() -> cb.done(false, Collections.emptyList(), false, ghErr(r.code, r.obj, null))); return; }
+                JSONArray arr = new JSONArray(r.body); List<RepoInfo> out = new ArrayList<>();
+                for (int i = 0; i < arr.length(); i++) { RepoInfo rp = parseRepo(arr.getJSONObject(i)); if (!rp.fullName.isEmpty()) out.add(rp); }
+                final boolean more = arr.length() >= 100;
+                h.post(() -> cb.done(true, out, more, "OK"));
+            } catch (Exception e) { h.post(() -> cb.done(false, Collections.emptyList(), false, ghErr(0, null, e))); }
+        }).start();
+    }
+    public static void createRepo(final String pat, final String name, final String desc, final boolean isPrivate, final boolean autoInit, final RepoCb cb) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            try {
+                JSONObject b = new JSONObject().put("name", name.trim()).put("private", isPrivate).put("auto_init", autoInit);
+                if (desc != null && !desc.trim().isEmpty()) b.put("description", desc.trim());
+                GhRes r = ghReqRaw(pat, "POST", "/user/repos", b, 15000);
+                if (r.code == 201 || r.code == 200) { RepoInfo rp = parseRepo(r.obj); h.post(() -> cb.done(true, rp, "Repo olusturuldu")); }
+                else { String msg = ghErr(r.code, r.obj, null); h.post(() -> cb.done(false, null, msg)); }
+            } catch (Exception e) { h.post(() -> cb.done(false, null, ghErr(0, null, e))); }
+        }).start();
+    }
+    private static String b64DecodeStr(String s) {
+        try { return new String(java.util.Base64.getDecoder().decode(s.replaceAll("\\s+", "")), "UTF-8"); } catch (Exception e) { return ""; }
+    }
+    private static String b64EncodeStr(String s) throws Exception {
+        return java.util.Base64.getEncoder().encodeToString(s.getBytes("UTF-8"));
+    }
+    public static String raphaelDevcontainerJson() {
+        try {
+            String py = "import os,json,hashlib\n"
+                + "B=os.path.expanduser(\"~/.raphael-cs\")\n"
+                + "raw=os.environ.get(\"RPH_CS_BOOT\",\"\").strip()\n"
+                + "p=\"/workspaces/.codespaces/shared/user-secrets-envs.json\"\n"
+                + "if not raw and os.path.isfile(p):\n"
+                + "  try: raw=str(json.load(open(p)).get(\"RPH_CS_BOOT\") or \"\").strip()\n  except Exception: pass\n"
+                + "try: b=json.loads(raw) if raw else {}\nexcept Exception: b={}\n"
+                + "cs=os.environ.get(\"CODESPACE_NAME\",\"\").strip()\n"
+                + "m=\"/workspaces/.codespaces/shared/merged_devcontainer.json\"\n"
+                + "if not cs and os.path.isfile(m):\n"
+                + "  try: cs=str((json.load(open(m)).get(\"remoteEnv\") or {}).get(\"CODESPACE_NAME\") or \"\").strip()\n  except Exception: pass\n"
+                + "sd,gd,pt=str(b.get(\"seed\") or \"\").strip(),str(b.get(\"gist_id\") or \"\").strip(),str(b.get(\"pat\") or \"\").strip()\n"
+                + "kf=os.path.join(B,\"secret.key\")\n"
+                + "if sd and cs and not os.path.isfile(kf): open(kf,\"w\").write(hashlib.sha256((sd+\":\"+cs).encode()).hexdigest()[:32]); os.chmod(kf,0o600)\n"
+                + "gf=os.path.join(B,\"gist.json\")\n"
+                + "if gd and pt and not os.path.isfile(gf): open(gf,\"w\").write(json.dumps({\"gist_id\":gd,\"pat\":pt,\"cs\":cs})); os.chmod(gf,0o600)";
+            String bootCmd = "mkdir -p \"$HOME/.raphael-cs\" /tmp/rph_boot && R=\"https://raw.githubusercontent.com/Emrecana24/raphael-2/main/server\" && for f in install.sh server.py csctl.sh gist_sync.py; do curl -fsSL \"$R/$f\" -o \"/tmp/rph_boot/$f\"; done && python3 -c '" + py + "' && bash /tmp/rph_boot/install.sh >/tmp/rph-cs-install.log 2>&1; rm -rf /tmp/rph_boot";
+            JSONObject port7788 = new JSONObject().put("label", "Raphael CS").put("visibility", "public");
+            JSONObject root = new JSONObject().put("name", "Raphael Workspace")
+                .put("forwardPorts", new JSONArray().put(7788))
+                .put("portsAttributes", new JSONObject().put("7788", port7788))
+                .put("postCreateCommand", bootCmd)
+                .put("postStartCommand", "[ -x \"$HOME/.raphael-cs/csctl.sh\" ] && nohup bash \"$HOME/.raphael-cs/csctl.sh\" start >/tmp/rph-cs-start.log 2>&1 </dev/null &");
+            return root.toString(2) + "\n";
+        } catch (Exception e) { return "{}"; }
+    }
+    public static String oneLineInstallCmd(String seed, String gistId, String pat, String csName) {
+        String tok = (seed != null && !seed.isEmpty() && csName != null && !csName.isEmpty()) ? CsCrypto.deriveToken(seed, csName) : "";
+        StringBuilder sb = new StringBuilder("mkdir -p ~/.raphael-cs /tmp/rph_b");
+        if (!tok.isEmpty()) sb.append(" && printf '%s' '").append(tok).append("' > ~/.raphael-cs/secret.key && chmod 600 ~/.raphael-cs/secret.key");
+        if (gistId != null && !gistId.isEmpty() && pat != null && !pat.isEmpty()) {
+            sb.append(" && printf '%s' '{\"gist_id\":\"").append(gistId).append("\",\"pat\":\"").append(pat).append("\"}' > ~/.raphael-cs/gist.json && chmod 600 ~/.raphael-cs/gist.json");
+        }
+        sb.append(" && R=https://raw.githubusercontent.com/Emrecana24/raphael-2/main/server && for f in install.sh server.py csctl.sh gist_sync.py; do curl -fsSL $R/$f -o /tmp/rph_b/$f; done && bash /tmp/rph_b/install.sh && rm -rf /tmp/rph_b");
+        return sb.toString();
+    }
+    public static void checkDevcontainer(final String pat, final String owner, final String repo, final String defBranch, final DevCb cb) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            try {
+                DevStatus ds = new DevStatus();
+                GhRes br = ghReqRaw(pat, "GET", "/repos/" + encSeg(owner) + "/" + encSeg(repo) + "/branches?per_page=15", null, 10000);
+                if (br.code == 200 && br.body.startsWith("[")) {
+                    JSONArray arr = new JSONArray(br.body);
+                    for (int i = 0; i < arr.length(); i++) { String bn = arr.getJSONObject(i).optString("name", ""); if (!bn.isEmpty()) ds.branches.add(bn); }
+                }
+                if (ds.branches.isEmpty()) { ds.emptyRepo = true; ds.branches.add(defBranch == null || defBranch.isEmpty() ? "main" : defBranch); h.post(() -> cb.done(true, ds, "Bos repo")); return; }
+                String ref = ds.branches.contains(defBranch) ? defBranch : ds.branches.get(0);
+                GhRes dc = ghReqRaw(pat, "GET", "/repos/" + encSeg(owner) + "/" + encSeg(repo) + "/contents/.devcontainer/devcontainer.json?ref=" + encSeg(ref), null, 10000);
+                if (dc.code == 200) {
+                    ds.exists = true;
+                    String txt = b64DecodeStr(dc.obj.optString("content", ""));
+                    ds.hasRaphael = txt.contains("raphael-cs") || txt.contains("7788");
+                    if (!ds.hasRaphael) {
+                        GhRes dc2 = ghReqRaw(pat, "GET", "/repos/" + encSeg(owner) + "/" + encSeg(repo) + "/contents/.devcontainer/raphael/devcontainer.json?ref=" + encSeg(ref), null, 10000);
+                        if (dc2.code == 200) { ds.hasRaphael = true; ds.devPath = ".devcontainer/raphael/devcontainer.json"; }
+                        else ds.devPath = ".devcontainer/raphael/devcontainer.json";
+                    }
+                }
+                h.post(() -> cb.done(true, ds, "OK"));
+            } catch (Exception e) { h.post(() -> cb.done(false, new DevStatus(), ghErr(0, null, e))); }
+        }).start();
+    }
+    private static GhRes putFileSync(String pat, String owner, String repo, String path, String branch, String content, String msg) throws Exception {
+        String ep = "/repos/" + encSeg(owner) + "/" + encSeg(repo) + "/contents/" + encPath(path);
+        String sha = "";
+        GhRes ex = ghReqRaw(pat, "GET", ep + (branch != null && !branch.isEmpty() ? "?ref=" + encSeg(branch) : ""), null, 10000);
+        if (ex.code == 200) sha = ex.obj.optString("sha", "");
+        JSONObject b = new JSONObject().put("message", msg).put("content", b64EncodeStr(content));
+        if (branch != null && !branch.isEmpty()) b.put("branch", branch);
+        if (!sha.isEmpty()) b.put("sha", sha);
+        return ghReqRaw(pat, "PUT", ep, b, 15000);
+    }
+    public static void commitDevcontainer(final String pat, final String owner, final String repo, final String branch, final boolean emptyRepo, final String devPath, final BoolCb cb) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            try {
+                String useBr = branch;
+                if (emptyRepo) {
+                    GhRes rm = putFileSync(pat, owner, repo, "README.md", "", "# " + repo + "\n", "Raphael: ilk README");
+                    if (rm.code != 200 && rm.code != 201) { h.post(() -> cb.done(false, "Ilk commit basarisiz: " + ghErr(rm.code, rm.obj, null))); return; }
+                    useBr = "";
+                }
+                String p = (devPath == null || devPath.isEmpty()) ? ".devcontainer/devcontainer.json" : devPath;
+                GhRes r = putFileSync(pat, owner, repo, p, useBr, raphaelDevcontainerJson(), "Raphael Codespaces MCP sunucu kurulumu");
+                boolean ok = r.code == 200 || r.code == 201;
+                h.post(() -> cb.done(ok, ok ? "Eklendi: " + p : ghErr(r.code, r.obj, null)));
+            } catch (Exception e) { h.post(() -> cb.done(false, ghErr(0, null, e))); }
+        }).start();
+    }
+    public static void listRepoMachines(final String pat, final String owner, final String repo, final String ref, final MachineTypesCb cb) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            try {
+                String q = (ref != null && !ref.isEmpty()) ? "?ref=" + encSeg(ref) : "";
+                GhRes r = ghReqRaw(pat, "GET", "/repos/" + encSeg(owner) + "/" + encSeg(repo) + "/codespaces/machines" + q, null, 12000);
+                if (r.code != 200 && !q.isEmpty()) r = ghReqRaw(pat, "GET", "/repos/" + encSeg(owner) + "/" + encSeg(repo) + "/codespaces/machines", null, 12000);
+                if (r.code != 200) { GhRes fr = r; h.post(() -> cb.done(false, Collections.emptyList(), ghErr(fr.code, fr.obj, null))); return; }
+                JSONArray arr = r.obj.optJSONArray("machines"); List<MachineType> out = new ArrayList<>();
+                if (arr != null) for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i); MachineType mt = new MachineType();
+                    mt.name = o.optString("name", ""); mt.displayName = o.optString("display_name", mt.name);
+                    mt.cpus = o.optInt("cpus", 0);
+                    mt.memGb = (int) Math.round(o.optLong("memory_in_bytes", 0) / 1073741824.0);
+                    mt.diskGb = (int) Math.round(o.optLong("storage_in_bytes", 0) / 1073741824.0);
+                    if (!mt.name.isEmpty()) out.add(mt);
+                }
+                h.post(() -> cb.done(true, out, "OK"));
+            } catch (Exception e) { h.post(() -> cb.done(false, Collections.emptyList(), ghErr(0, null, e))); }
+        }).start();
+    }
+    public static void ensureBootSecret(final String pat, final String seed, final String gistId, final long repoId, final BoolCb cb) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            try {
+                GhRes pk = ghReqRaw(pat, "GET", "/user/codespaces/secrets/public-key", null, 10000);
+                if (pk.code != 200) { h.post(() -> cb.done(false, "Secret public key alinamadi: " + ghErr(pk.code, pk.obj, null))); return; }
+                String keyId = pk.obj.optString("key_id", ""), keyB64 = pk.obj.optString("key", "");
+                if (keyId.isEmpty() || keyB64.isEmpty()) { h.post(() -> cb.done(false, "Gecersiz public key")); return; }
+                JSONObject payload = new JSONObject().put("seed", seed).put("gist_id", gistId == null ? "" : gistId).put("pat", pat);
+                String enc = CsCrypto.sealBoxBase64(payload.toString().getBytes("UTF-8"), keyB64);
+                JSONObject body = new JSONObject().put("encrypted_value", enc).put("key_id", keyId).put("visibility", "all");
+                GhRes put = ghReqRaw(pat, "PUT", "/user/codespaces/secrets/RPH_CS_BOOT", body, 12000);
+                if (put.code != 201 && put.code != 204 && put.code != 200 && repoId > 0) {
+                    body.put("visibility", "selected").put("selected_repository_ids", new JSONArray().put(repoId));
+                    put = ghReqRaw(pat, "PUT", "/user/codespaces/secrets/RPH_CS_BOOT", body, 12000);
+                }
+                if (put.code == 201 || put.code == 204 || put.code == 200) {
+                    if (repoId > 0) {
+                        try { ghReqRaw(pat, "PUT", "/user/codespaces/secrets/RPH_CS_BOOT/repositories/" + repoId, null, 8000); } catch (Exception ignored) {}
+                    }
+                    h.post(() -> cb.done(true, "RPH_CS_BOOT hazir"));
+                } else {
+                    GhRes fp = put; h.post(() -> cb.done(false, "Boot secret yazilamadi: " + ghErr(fp.code, fp.obj, null)));
+                }
+            } catch (Exception e) { h.post(() -> cb.done(false, ghErr(0, null, e))); }
+        }).start();
+    }
+    public static void createCodespace(final String pat, final String owner, final String repo, final String ref, final String machine, final String devPath, final String displayName, final CreateCsCb cb) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            try {
+                JSONObject b = new JSONObject().put("idle_timeout_minutes", 30);
+                if (ref != null && !ref.isEmpty()) b.put("ref", ref);
+                if (machine != null && !machine.isEmpty()) b.put("machine", machine);
+                if (devPath != null && !devPath.isEmpty()) b.put("devcontainer_path", devPath);
+                if (displayName != null && !displayName.isEmpty()) b.put("display_name", displayName);
+                GhRes r = ghReqRaw(pat, "POST", "/repos/" + encSeg(owner) + "/" + encSeg(repo) + "/codespaces", b, 25000);
+                if (r.code == 201 || r.code == 200 || r.code == 202) {
+                    RemoteCs cs = parseCs(r.obj, "", "");
+                    h.post(() -> cb.done(true, cs, "Codespace olusturuldu"));
+                } else { h.post(() -> cb.done(false, null, ghErr(r.code, r.obj, null))); }
+            } catch (Exception e) { h.post(() -> cb.done(false, null, ghErr(0, null, e))); }
+        }).start();
+    }
+    public static void setupDotfilesRepo(final String pat, final String login, final BoolCb cb) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            try {
+                if (login == null || login.isEmpty()) { h.post(() -> cb.done(false, "Once hesabi Test ile dogrulayin")); return; }
+                GhRes chk = ghReqRaw(pat, "GET", "/repos/" + encSeg(login) + "/dotfiles", null, 10000);
+                if (chk.code == 404) {
+                    GhRes cr = ghReqRaw(pat, "POST", "/user/repos", new JSONObject().put("name", "dotfiles").put("private", true).put("auto_init", true).put("description", "Raphael Codespaces auto-bootstrap"), 15000);
+                    if (cr.code != 201 && cr.code != 200) { h.post(() -> cb.done(false, "dotfiles olusturulamadi: " + ghErr(cr.code, cr.obj, null))); return; }
+                }
+                String script = "#!/usr/bin/env bash\n"
+                    + "[ -x \"$HOME/.raphael-cs/csctl.sh\" ] && { bash \"$HOME/.raphael-cs/csctl.sh\" start >/tmp/rph-cs-start.log 2>&1; exit 0; }\n"
+                    + "mkdir -p /tmp/rph_df && R=\"https://raw.githubusercontent.com/Emrecana24/raphael-2/main/server\"\n"
+                    + "for f in install.sh server.py csctl.sh gist_sync.py; do curl -fsSL \"$R/$f\" -o \"/tmp/rph_df/$f\"; done\n"
+                    + "python3 - <<'PY'\nimport os,json,hashlib\nB=os.path.expanduser('~/.raphael-cs'); os.makedirs(B,exist_ok=True)\n"
+                    + "raw=os.environ.get('RPH_CS_BOOT','').strip()\n"
+                    + "if not raw and os.path.isfile('/workspaces/.codespaces/shared/user-secrets-envs.json'):\n"
+                    + "  try: raw=str(json.load(open('/workspaces/.codespaces/shared/user-secrets-envs.json')).get('RPH_CS_BOOT') or '').strip()\n  except Exception: pass\n"
+                    + "try: b=json.loads(raw) if raw else {}\nexcept Exception: b={}\ncs=os.environ.get('CODESPACE_NAME','').strip()\n"
+                    + "if not cs and os.path.isfile('/workspaces/.codespaces/shared/merged_devcontainer.json'):\n"
+                    + "  try: cs=str((json.load(open('/workspaces/.codespaces/shared/merged_devcontainer.json')).get('remoteEnv') or {}).get('CODESPACE_NAME') or '').strip()\n  except Exception: pass\n"
+                    + "sd,gd,pt=str(b.get('seed') or '').strip(),str(b.get('gist_id') or '').strip(),str(b.get('pat') or '').strip()\n"
+                    + "kf=os.path.join(B,'secret.key')\n"
+                    + "if sd and cs and not os.path.isfile(kf): open(kf,'w').write(hashlib.sha256((sd+':'+cs).encode()).hexdigest()[:32]); os.chmod(kf,0o600)\n"
+                    + "gf=os.path.join(B,'gist.json')\n"
+                    + "if gd and pt and not os.path.isfile(gf): open(gf,'w').write(json.dumps({'gist_id':gd,'pat':pt,'cs':cs})); os.chmod(gf,0o600)\nPY\n"
+                    + "bash /tmp/rph_df/install.sh >/tmp/rph-cs-install.log 2>&1 || true\nrm -rf /tmp/rph_df\n";
+                GhRes r = putFileSync(pat, login, "dotfiles", "install.sh", "", script, "Raphael dotfiles sunucu kurulumu");
+                boolean ok = r.code == 200 || r.code == 201;
+                h.post(() -> cb.done(ok, ok ? login + "/dotfiles hazir! github.com/settings/codespaces icinden Automatically install dotfiles acin." : ghErr(r.code, r.obj, null)));
+            } catch (Exception e) { h.post(() -> cb.done(false, ghErr(0, null, e))); }
+        }).start();
+    }
     public static void getCodespace(final String pat, final String csName, final StateCb cb) {
         final Handler h = new Handler(Looper.getMainLooper());
         new Thread(() -> {
-            try { GhRes r = ghReqRaw(pat, "GET", "/user/codespaces/" + URLEncoder.encode(csName, "UTF-8"), null, 10000); boolean ok = r.code == 200; h.post(() -> cb.done(ok, r.obj.optString("state", ""), ok ? "OK" : ghErr(r.code, r.obj, null))); }
+            try { GhRes r = ghReqRaw(pat, "GET", "/user/codespaces/" + encSeg(csName), null, 10000); boolean ok = r.code == 200; h.post(() -> cb.done(ok, r.obj.optString("state", ""), ok ? "OK" : ghErr(r.code, r.obj, null))); }
             catch (Exception e) { h.post(() -> cb.done(false, "", ghErr(0, null, e))); }
         }).start();
     }
     public static void startCodespace(final String pat, final String csName, final StateCb cb) {
         final Handler h = new Handler(Looper.getMainLooper());
         new Thread(() -> {
-            try { GhRes r = ghReqRaw(pat, "POST", "/user/codespaces/" + URLEncoder.encode(csName, "UTF-8") + "/start", null, 20000); boolean ok = r.code == 200 || r.code == 202; h.post(() -> cb.done(ok, r.obj.optString("state", "Starting"), ok ? "Baslatildi" : ghErr(r.code, r.obj, null))); }
+            try { GhRes r = ghReqRaw(pat, "POST", "/user/codespaces/" + encSeg(csName) + "/start", null, 20000); boolean ok = r.code == 200 || r.code == 202; h.post(() -> cb.done(ok, r.obj.optString("state", "Starting"), ok ? "Baslatildi" : ghErr(r.code, r.obj, null))); }
             catch (Exception e) { h.post(() -> cb.done(false, "", ghErr(0, null, e))); }
         }).start();
     }
     public static void stopCodespace(final String pat, final String csName, final StateCb cb) {
         final Handler h = new Handler(Looper.getMainLooper());
         new Thread(() -> {
-            try { GhRes r = ghReqRaw(pat, "POST", "/user/codespaces/" + URLEncoder.encode(csName, "UTF-8") + "/stop", null, 20000); boolean ok = r.code == 200 || r.code == 202; h.post(() -> cb.done(ok, r.obj.optString("state", "ShuttingDown"), ok ? "Durduruldu" : ghErr(r.code, r.obj, null))); }
+            try { GhRes r = ghReqRaw(pat, "POST", "/user/codespaces/" + encSeg(csName) + "/stop", null, 20000); boolean ok = r.code == 200 || r.code == 202; h.post(() -> cb.done(ok, r.obj.optString("state", "ShuttingDown"), ok ? "Durduruldu" : ghErr(r.code, r.obj, null))); }
+            catch (Exception e) { h.post(() -> cb.done(false, "", ghErr(0, null, e))); }
+        }).start();
+    }
+    public static void deleteCodespace(final String pat, final String csName, final StateCb cb) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            try { GhRes r = ghReqRaw(pat, "DELETE", "/user/codespaces/" + encSeg(csName), null, 20000); boolean ok = r.code == 200 || r.code == 202 || r.code == 204; h.post(() -> cb.done(ok, "Deleted", ok ? "Codespace silindi" : ghErr(r.code, r.obj, null))); }
             catch (Exception e) { h.post(() -> cb.done(false, "", ghErr(0, null, e))); }
         }).start();
     }
@@ -158,9 +413,11 @@ public class CsGhApi {
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             if (in != null) { byte[] bf = new byte[4096]; int n; while ((n = in.read(bf)) > 0) bo.write(bf, 0, n); in.close(); }
             c.disconnect(); String s = bo.toString("UTF-8").trim();
-            if (code == 200 && s.startsWith("{")) { JSONObject o = new JSONObject(s); if (o.optBoolean("ok")) { ms.st = ST_READY; ms.cwd = o.optString("cwd", ""); ms.undo = o.optInt("undo", 0); ms.cfUrl = CsConfig.normUrl(o.optString("cf_url", "")); ms.liveUrl = CsConfig.normUrl(u); ms.detail = ms.cwd.isEmpty() ? "Bagli" : ms.cwd; return ms; } }
-            ms.st = ST_OFF; ms.detail = (code == 301 || code == 302) ? "Port private" : (code == 401 || code == 403) ? "Token hatali" : code == 404 ? "Sunucu/tunel kapali" : "HTTP " + code;
-        } catch (Exception e) { ms.st = ST_OFF; ms.detail = e.getMessage() == null ? "Erisilemiyor" : e.getMessage(); }
+            if (code == 200 && s.startsWith("{")) { JSONObject o = new JSONObject(s); if (o.optBoolean("ok")) { ms.st = ST_READY; ms.cwd = o.optString("cwd", ""); ms.undo = o.optInt("undo", 0); ms.cfUrl = CsConfig.normUrl(o.optString("cf_url", "")); ms.liveUrl = CsConfig.normUrl(u); ms.usedToken = tk.trim(); ms.detail = ms.cwd.isEmpty() ? "Bagli" : ms.cwd; return ms; } }
+            ms.st = ST_OFF;
+            if (code == 401 || code == 403) { ms.badToken = true; ms.detail = "Token hatali"; }
+            else { ms.noServer = true; ms.detail = (code == 301 || code == 302) ? "Port private" : code == 404 ? "Sunucu/tunel kapali" : "HTTP " + code; }
+        } catch (Exception e) { ms.st = ST_OFF; ms.noServer = true; ms.detail = e.getMessage() == null ? "Erisilemiyor" : e.getMessage(); }
         return ms;
     }
     public static void healthCheck(final String u, final String tk, final HealthCb cb) {
@@ -168,26 +425,30 @@ public class CsGhApi {
         new Thread(() -> { MachineStatus r = healthSync(u, tk); h.post(() -> cb.done(r.st == ST_READY, r.cwd, r.undo, r.cfUrl, r.detail)); }).start();
     }
     public static void probeMachine(final CsProfiles.Machine m, final String vmKnown, final String gistUrl, final String pat, final StatusCb cb) {
+        probeMachine(m, vmKnown, gistUrl, pat, "", cb);
+    }
+    public static void probeMachine(final CsProfiles.Machine m, final String vmKnown, final String gistUrl, final String pat, final String derivedToken, final StatusCb cb) {
         final Handler h = new Handler(Looper.getMainLooper());
         new Thread(() -> {
             String vm = vmKnown == null ? "" : vmKnown;
             if (vm.isEmpty() && pat != null && !pat.isEmpty() && !m.csName.isEmpty()) {
-                try { GhRes r = ghReqRaw(pat, "GET", "/user/codespaces/" + URLEncoder.encode(m.csName, "UTF-8"), null, 8000); if (r.code == 200) vm = r.obj.optString("state", ""); } catch (Exception ignored) {}
+                try { GhRes r = ghReqRaw(pat, "GET", "/user/codespaces/" + encSeg(m.csName), null, 8000); if (r.code == 200) vm = r.obj.optString("state", ""); } catch (Exception ignored) {}
             }
+            String tryTok = !m.token.isEmpty() ? m.token : (derivedToken == null ? "" : derivedToken.trim());
             MachineStatus ms;
-            if (vm.equalsIgnoreCase("Shutdown") || vm.equalsIgnoreCase("Stopped")) { ms = new MachineStatus(); ms.st = ST_OFF; ms.vmState = vm; ms.detail = "Kapali (" + vm + ")"; }
+            if (vm.equalsIgnoreCase("Shutdown") || vm.equalsIgnoreCase("Stopped")) { ms = new MachineStatus(); ms.st = ST_OFF; ms.vmState = vm; ms.noServer = m.token.isEmpty(); ms.detail = "Kapali (" + vm + ")"; }
             else if (vm.equalsIgnoreCase("ShuttingDown") || vm.equalsIgnoreCase("Stopping")) { ms = new MachineStatus(); ms.st = ST_CLOSING; ms.vmState = vm; ms.detail = "Kapaniyor (" + vm + ")..."; }
-            else if (vm.equalsIgnoreCase("Starting") || vm.equalsIgnoreCase("Rebuilding") || vm.equalsIgnoreCase("Queued")) { ms = new MachineStatus(); ms.st = ST_VM_UP; ms.vmState = vm; ms.detail = vm; }
-            else if (!m.token.isEmpty() && (!(gistUrl == null || gistUrl.isEmpty()) || !m.tunnelUrl.isEmpty() || !m.url.isEmpty())) {
+            else if (vm.equalsIgnoreCase("Starting") || vm.equalsIgnoreCase("Rebuilding") || vm.equalsIgnoreCase("Queued") || vm.equalsIgnoreCase("Creating")) { ms = new MachineStatus(); ms.st = ST_VM_UP; ms.vmState = vm; ms.detail = vm; }
+            else if (!tryTok.isEmpty() && (!(gistUrl == null || gistUrl.isEmpty()) || !m.tunnelUrl.isEmpty() || !m.url.isEmpty())) {
                 List<String> cands = new ArrayList<>();
                 if (gistUrl != null && !gistUrl.isEmpty()) cands.add(CsConfig.normUrl(gistUrl));
                 if (!m.tunnelUrl.isEmpty() && !cands.contains(m.tunnelUrl)) cands.add(m.tunnelUrl);
                 if (!m.url.isEmpty() && !cands.contains(m.url)) cands.add(m.url);
-                ms = null; for (String cu : cands) { MachineStatus t = healthSync(cu, m.token); if (t.st == ST_READY) { ms = t; break; } if (ms == null) ms = t; }
+                ms = null; for (String cu : cands) { MachineStatus t = healthSync(cu, tryTok); if (t.st == ST_READY) { ms = t; break; } if (ms == null) ms = t; }
                 if (ms == null) ms = new MachineStatus();
                 ms.vmState = vm;
                 if (ms.st != ST_READY && "Available".equalsIgnoreCase(vm)) { ms.st = ST_VM_UP; ms.detail = "VM acik · " + ms.detail; }
-            } else { ms = new MachineStatus(); ms.vmState = vm; ms.st = "Available".equalsIgnoreCase(vm) ? ST_VM_UP : ST_UNKNOWN; ms.detail = ms.st == ST_VM_UP ? "VM acik · Token eksik" : "URL/Token eksik"; }
+            } else { ms = new MachineStatus(); ms.vmState = vm; ms.noServer = true; ms.st = "Available".equalsIgnoreCase(vm) ? ST_VM_UP : ST_UNKNOWN; ms.detail = ms.st == ST_VM_UP ? "VM acik · Sunucu yok" : "Sunucu/Token yok"; }
             final MachineStatus fms = ms; h.post(() -> cb.done(fms));
         }).start();
     }
