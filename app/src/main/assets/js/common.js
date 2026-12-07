@@ -210,7 +210,7 @@ var safeMd = function (el, nc) {
 var isThNode = function (p) {
   if (!p || p.nodeType !== 1) return false;
   var tg = p.tagName.toLowerCase();
-  if (tg === 'model-thoughts' || tg === 'ms-thought-chunk') return true;
+  if (tg === 'model-thoughts' || tg === 'ms-thought-chunk' || tg === 'ms-agent-activity-steps') return true;
   var cls = typeof p.className === 'string' ? p.className.split(/\s+/) : [];
   for (var i = 0; i < cls.length; i++) {
     var c = cls[i];
