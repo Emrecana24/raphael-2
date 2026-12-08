@@ -97,10 +97,16 @@ public class AppCore implements WebSession.Listener {
         String msg = cs.vmBusy ? cs.vmStage : cs.running ? cs.stage : (cs.mode && cs.pendingActions != null && !generating) ? "Onay bekleyen " + cs.pendingActions.size() + " komut var" : generating ? (!stage.isEmpty() ? stage : awaitingStart ? "Oturum hazırlanıyor…" : gotFirstText ? (cs.mode && cs.autoTurns > 0 ? (cs.cfg.isUnlimited() ? "Yaz\u0131yor\u2026 (CS Tur " + cs.autoTurns + ")" : "Yaz\u0131yor\u2026 (CS Tur " + cs.autoTurns + "/8)") : codeMode && autoTurns > 0 ? "Yaz\u0131yor\u2026 (Tur " + autoTurns + "/8)" : "Yaz\u0131yor\u2026") : curThActive ? "Düşünüyor…" : "Yanıt bekleniyor…") : (codeMode && pendingApprovalActions != null ? "Onay bekleyen " + pendingApprovalActions.size() + " işlem var" : siteInfo);
         RaphaelService.update(ctx, ttl, msg);
     }
-    public String thinking() { String lv = prefs.getString("think_" + site.id, ""); return (site != Site.AISTUDIO && "xhigh".equals(lv)) ? "" : lv; }
+    public String thinking() {
+        String lv = prefs.getString("think_" + site.id, "");
+        if (site == Site.DEEPSEEK) return "on".equals(lv) ? "on" : "";
+        return (site != Site.AISTUDIO && "xhigh".equals(lv)) ? "" : lv;
+    }
+    public boolean webSearch() { return site == Site.DEEPSEEK && prefs.getBoolean("search_" + site.id, false); }
     public String maxOutput() { String v = prefs.getString("out_" + site.id, "65536"); return v.isEmpty() ? "65536" : v; }
-    public void pushPrefs() { session.setPrefs(thinking(), site.modelPicker ? prefs.getString("model_" + site.id, "") : "", site == Site.AISTUDIO ? maxOutput() : ""); }
-    public void setThinking(String lv) { prefs.edit().putString("think_" + site.id, lv).apply(); pushPrefs(); if (session.isConnected()) session.reapplyPrefs(); }
+    public void pushPrefs() { session.setPrefs(thinking(), site.modelPicker ? prefs.getString("model_" + site.id, "") : "", site == Site.AISTUDIO ? maxOutput() : "", webSearch()); }
+    public void setThinking(String lv) { prefs.edit().putString("think_" + site.id, lv).apply(); pushPrefs(); if (session.isConnected()) session.reapplyPrefs(true); }
+    public void setWebSearch(boolean on) { prefs.edit().putBoolean("search_" + site.id, on).apply(); pushPrefs(); if (session.isConnected()) session.reapplyPrefs(true); }
     public void setMaxOutput(String v) { if (v == null || v.isEmpty()) v = "65536"; String prev = maxOutput(); prefs.edit().putString("out_" + site.id, v).apply(); pushPrefs(); if (session.isConnected()) { if ("65536".equals(v) && !"65536".equals(prev)) session.resetOutput(); else session.reapplyPrefs(); } toast("Output: " + v + " token"); }
     private void toast(String s) { if (ui != null) ui.onCoreToast(s); }
     public void applySiteSwitch(Site s, boolean transfer) {
@@ -401,7 +407,7 @@ public class AppCore implements WebSession.Listener {
     public void clearPendingApproval() { pendingApprovalActions = null; pendingApprovalChatId = null; updateNotif(); }
     public void runUndo() { String msg = ws.undoLast(); if (ui != null) ui.onCoreCodeUi(); toast(msg); }
     public void finishImportedChat(Chat c) {
-        store.save(c); chat = c; boundChatId = c.id; boundSite = Site.GEMINI; lastErr = null;
+        store.save(c); chat = c; boundChatId = c.id; boundSite = Site.fromId(c.site); lastErr = null;
         codeMode = false; autoTurns = 0; openCodeAfterReply = false; pendingCodeTask = null; pendingApprovalActions = null; pendingApprovalChatId = null; cs.reset(); codeOpSeq++;
         ws = new CodeWorkspace(c.codeDir); if (prefs.getBoolean("codeSysDirty", false)) session.setSysPrompt("", true);
         if (ui != null) { ui.onCoreChatChanged(); ui.onCoreCodeUi(); }

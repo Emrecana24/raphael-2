@@ -8,8 +8,8 @@ android {
         applicationId "com.raphael.app"
         minSdk 26          // Android 8.0
         targetSdk 34
-        versionCode 8
-        versionName "7.0"
+        versionCode 9
+        versionName "8.0"
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

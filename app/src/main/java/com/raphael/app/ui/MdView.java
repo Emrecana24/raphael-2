@@ -13,6 +13,7 @@ import android.text.style.RelativeSizeSpan;
 import android.text.style.StrikethroughSpan;
 import android.text.style.StyleSpan;
 import android.text.style.TypefaceSpan;
+import android.text.style.UnderlineSpan;
 import android.text.style.URLSpan;
 import android.text.util.Linkify;
 import android.view.Gravity;
@@ -406,9 +407,32 @@ public class MdView extends LinearLayout {
                     i = end + run; continue;
                 }
             }
+            if (c == '<' && i + 2 < n && (s.charAt(i + 1) == 'u' || s.charAt(i + 1) == 'U') && s.charAt(i + 2) == '>') {
+                int end = s.indexOf("</u>", i + 3);
+                if (end < 0) end = s.indexOf("</U>", i + 3);
+                if (end > i + 3) {
+                    sb.append(buf); buf.setLength(0);
+                    int st = sb.length();
+                    appendInline(sb, s.substring(i + 3, end));
+                    sb.setSpan(new UnderlineSpan(), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    i = end + 4; continue;
+                }
+            }
+            if ((c == '*' || c == '_') && i + 2 < n && s.charAt(i + 1) == c && s.charAt(i + 2) == c && (c == '*' || i == 0 || !word(s.charAt(i - 1)))) {
+                String t3 = "" + c + c + c;
+                int end = s.indexOf(t3, i + 3);
+                if (end > i + 3) {
+                    sb.append(buf); buf.setLength(0);
+                    int st = sb.length();
+                    appendInline(sb, s.substring(i + 3, end));
+                    sb.setSpan(new StyleSpan(Typeface.BOLD_ITALIC), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    i = end + 3; continue;
+                }
+            }
             if ((c == '*' || c == '_') && i + 1 < n && s.charAt(i + 1) == c && (c == '*' || i == 0 || !word(s.charAt(i - 1)))) {
                 String d = "" + c + c;
                 int end = s.indexOf(d, i + 2);
+                if (end > i + 2 && end + 2 < n && s.charAt(end + 2) == c) end++;
                 if (end > i + 2) {
                     sb.append(buf); buf.setLength(0);
                     int st = sb.length();

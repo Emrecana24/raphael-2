@@ -92,7 +92,7 @@ public class WebSession {
     private int status = ST_OFF;
     private String info = "";
     private boolean usable = false, fresh = false, prefsApplied = false, applying = false;
-    private boolean destroyed = false, pendingOutReset = false, sysPending = false;
+    private boolean destroyed = false, pendingOutReset = false, sysPending = false, prefWebSearch = false, prefStrict = false;
     private int readyTries = 0, uaMode = 0, pageGen = 0, lastW = 0, lastH = 0;
     private String prefThinking = "", prefModel = "", prefMaxOut = "", prefSys = "", lastTokens = "";
     private final Map<String, String> scriptCache = new HashMap<>();
@@ -147,7 +147,8 @@ public class WebSession {
         }
     }
 
-    public void setPrefs(String thinking, String model, String maxOut) { prefThinking = thinking == null ? "" : thinking; prefModel = model == null ? "" : model; prefMaxOut = maxOut == null ? "" : maxOut; }
+    public void setPrefs(String thinking, String model, String maxOut) { setPrefs(thinking, model, maxOut, false); }
+    public void setPrefs(String thinking, String model, String maxOut, boolean webSearch) { prefThinking = thinking == null ? "" : thinking; prefModel = model == null ? "" : model; prefMaxOut = maxOut == null ? "" : maxOut; prefWebSearch = webSearch; }
 
     // ------------------------------------------------------------------ WebView
     @SuppressWarnings("SetJavaScriptEnabled")
@@ -158,6 +159,7 @@ public class WebSession {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
         s.setSupportZoom(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
@@ -264,6 +266,10 @@ public class WebSession {
         clearOps("giris-sayfasi");
         applyUa();
         usable = false;
+        if (site == Site.DEEPSEEK) {
+            web.loadUrl("https://chat.deepseek.com/sign_in");
+            return;
+        }
         String cont = android.net.Uri.encode(site.newChatUrl);
         web.loadUrl("https://accounts.google.com/ServiceLogin?continue=" + cont);
     }
@@ -507,7 +513,7 @@ public class WebSession {
 
     private void idleProbe() {
         String cu = web == null ? null : web.getUrl();
-        if (cu != null && cu.contains("accounts.google.com")) {
+        if (cu != null && (cu.contains("accounts.google.com") || (site == Site.DEEPSEEK && cu.contains("/sign_in")))) {
             usable = false;
             setStatus(ST_LOGIN, "Giriş gerekli — Web sekmesinden hesabına gir");
             next(2000); return;
@@ -546,14 +552,20 @@ public class WebSession {
         applying = true;
         final int gen = pageGen;
         final List<String[]> steps = new ArrayList<>();
-        if (site.modelPicker && !prefModel.isEmpty()) steps.add(new String[]{"setModel", prefModel});
-        if (!prefThinking.isEmpty()) steps.add(new String[]{"setThinking", prefThinking});
-        if (site == Site.AISTUDIO && ((!prefMaxOut.isEmpty() && !"65536".equals(prefMaxOut)) || pendingOutReset)) { steps.add(new String[]{"setOutput", prefMaxOut}); pendingOutReset = false; }
-        if (site == Site.AISTUDIO && (!prefSys.isEmpty() || sysPending)) steps.add(new String[]{"setSystemInstruction", prefSys});
-        runSteps(steps, 0, guest, gen);
+        if (site == Site.DEEPSEEK) {
+            steps.add(new String[]{"setThinking", "on".equals(prefThinking) ? "on" : "off"});
+            steps.add(new String[]{"setWebSearch", prefWebSearch ? "1" : "0"});
+        } else {
+            if (site.modelPicker && !prefModel.isEmpty()) steps.add(new String[]{"setModel", prefModel});
+            if (!prefThinking.isEmpty()) steps.add(new String[]{"setThinking", prefThinking});
+            if (site == Site.AISTUDIO && ((!prefMaxOut.isEmpty() && !"65536".equals(prefMaxOut)) || pendingOutReset)) { steps.add(new String[]{"setOutput", prefMaxOut}); pendingOutReset = false; }
+            if (site == Site.AISTUDIO && (!prefSys.isEmpty() || sysPending)) steps.add(new String[]{"setSystemInstruction", prefSys});
+        }
+        runSteps(steps, 0, guest, gen, prefStrict);
+        prefStrict = false;
     }
 
-    private void runSteps(final List<String[]> steps, final int i, final boolean guest, final int gen) {
+    private void runSteps(final List<String[]> steps, final int i, final boolean guest, final int gen, final boolean strict) {
         if (web == null || gen != pageGen) return;
         if (i >= steps.size()) {
             applying = false; prefsApplied = true; usable = true;
@@ -565,15 +577,21 @@ public class WebSession {
         }
         String[] st = steps.get(i);
         JSONObject a = new JSONObject();
-        try { if (st[0].equals("setModel")) a.put("name", st[1]); else if (st[0].equals("setOutput")) a.put("value", st[1]); else if (st[0].equals("setSystemInstruction")) a.put("text", st[1]); else a.put("level", st[1]); } catch (Exception ignored) {}
-        setStatus(ST_LOADING, st[0].equals("setModel") ? "Model ayarlanıyor…" : st[0].equals("setOutput") ? "Output ayarlanıyor…" : st[0].equals("setSystemInstruction") ? "Sistem talimatı ayarlanıyor…" : "Düşünme düzeyi ayarlanıyor…");
+        try {
+            if (st[0].equals("setModel")) a.put("name", st[1]);
+            else if (st[0].equals("setOutput")) a.put("value", st[1]);
+            else if (st[0].equals("setSystemInstruction")) a.put("text", st[1]);
+            else if (st[0].equals("setWebSearch")) a.put("enabled", "1".equals(st[1])).put("strict", strict);
+            else a.put("level", st[1]).put("strict", strict);
+        } catch (Exception ignored) {}
+        setStatus(ST_LOADING, st[0].equals("setModel") ? "Model ayarlanıyor…" : st[0].equals("setOutput") ? "Output ayarlanıyor…" : st[0].equals("setSystemInstruction") ? "Sistem talimatı ayarlanıyor…" : st[0].equals("setWebSearch") ? "Web araması ayarlanıyor…" : "Düşünme düzeyi ayarlanıyor…");
         final String what = st[0];
         op(what, a, new OpCb() { @Override public void done(JSONObject r) {
             if (gen != pageGen) return;
             if (what.equals("setSystemInstruction") && r.optBoolean("ok")) sysPending = false;
-            if (!r.optBoolean("ok") && lis != null)
-                lis.onNote((what.equals("setModel") ? "Model" : what.equals("setOutput") ? "Output uzunluğu" : what.equals("setSystemInstruction") ? "Sistem talimatı" : "Düşünme düzeyi") + " ayarlanamadı (" + r.optString("err") + "). Web sekmesinden elle seçebilirsin.");
-            runSteps(steps, i + 1, guest, gen);
+            if (!r.optBoolean("ok") && !r.optBoolean("silent") && lis != null)
+                lis.onNote((what.equals("setModel") ? "Model" : what.equals("setOutput") ? "Output uzunluğu" : what.equals("setSystemInstruction") ? "Sistem talimatı" : what.equals("setWebSearch") ? "Web araması" : "Düşünme düzeyi") + " ayarlanamadı (" + r.optString("err") + "). Web sekmesinden elle seçebilirsin.");
+            runSteps(steps, i + 1, guest, gen, strict);
         } });
     }
 
@@ -591,8 +609,10 @@ public class WebSession {
     }
     public void resetOutput() { pendingOutReset = true; reapplyPrefs(); }
 
-    public void reapplyPrefs() {
+    public void reapplyPrefs() { reapplyPrefs(false); }
+    public void reapplyPrefs(boolean strict) {
         if (web == null || !usable) return;
+        prefStrict = strict;
         pageGen++;
         prefsApplied = false; applying = false; usable = false;
         next(100);

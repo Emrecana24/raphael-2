@@ -1,11 +1,15 @@
-# Raphael (v7.0)
+# Raphael (v8.0)
 
-Android (native Java) hafif AI sohbet kabuğu. Gemini (`gemini.google.com`) ve AI Studio (`aistudio.google.com`) web arayüzlerini tek oturumlu arka plan WebView içinde çalıştırır.
+Android (native Java) hafif AI sohbet kabuğu. Gemini (`gemini.google.com`), AI Studio (`aistudio.google.com`) ve DeepSeek (`chat.deepseek.com`) web arayüzlerini tek oturumlu arka plan WebView içinde çalıştırır.
 
 ## Ortam ve AI Geliştirme Kuralları
 - Hedef: Samsung Galaxy A8 (Android 8 / minSdk 26, targetSdk 34, 3 GB RAM), sıfır harici kütüphane.
 - Codespaces (Ubuntu): Geliştirici telefondan çalışır. Komutlar tek satırda ve tek kod bloğu içinde verilmeli (iç içe üçlü backtick kullanılmamalı), çıktı `rm -f kontrol.txt` sonrası `kontrol.txt` dosyasına yazılmalı; mobil yapıştırma için komutlar kısa tutulmalıdır.
 - Tasarım: Mevcut sıcak tema (`14.5sp`) ve Web sekmesindeki Arka plan görüntü kapalı modu RAM tasarrufu için korunmalıdır.
+
+## v8.0 Yenilikler
+- DeepSeek Surucusu (`chat.deepseek.com`): Tek oturumlu WebView icinde DeepSeek destegi, DeepThink (Derin Dusunme) ac/kapa ve canli dusunme kutusu, Akilli Arama (Web aramasi) ac/kapa, web'den sohbet gecmisi alma (`listChats` / `readChat`) ve dosya/gorsel yukleme.
+- DeepSeek DOM & Markdown Uyumu (`common.js`, `MdView.java`): `ds-button--disabled` dur/gonder algilama, `.md-code-block-banner` dil tespiti (Codespaces `cs-mcp` dahil) + cok satirli `<pre><span>` kod bloklari, `<u>` alti cizili + `***kalin+italik***` destegi, bosluk/checkbox duzenlemeleri ve hizli dosya yukleme/spinner kontrolu.
 
 ## v7.0 Yenilikler
 - Repo & Codespace Yasam Dongusu: GitHub Hesaplari (PAT) ekranindan hesaba dokunarak veya CS penceresindeki Makineler | Repolar sekmesinden repolari listeleme, arama, 0'dan Private/Public repo olusturma ve mevcut/yeni repolardan Codespace olusturup baslatma.
@@ -53,10 +57,10 @@ Android (native Java) hafif AI sohbet kabuğu. Gemini (`gemini.google.com`) ve A
 - `core/Site.java` & `WebSession.java`: Tekil WebView, `attach`/`detach`, `setSystemInstruction`, `fetchImages`, adaptif takip.
 - `ui/MdView.java` & `Ui.java`: Dahili Markdown çizici (`260dp` kod kutusu + `İndir`/`Kopyala`), sıcak tema.
 - `data/Chat.java`, `Msg.java`, `ChatStore.java`: Sohbet JSON geçmişi (`codeDir`/`codeAuto` dahil) ve görseller.
-- `assets/js/common.js`, `gemini.js`, `aistudio.js`: DOM->Markdown, `putText`, `listChats`/`readChat`, `setSystemInstruction`, `vis()`.
+- `assets/js/common.js`, `gemini.js`, `aistudio.js`, `deepseek.js`: DOM->Markdown, `putText`, `listChats`/`readChat`, `setSystemInstruction`, DeepSeek DeepThink/Web Arama, `vis()`.
 - `AndroidManifest.xml`, `res/`, `build.sh`: Foreground/depolama izinleri, `RaphaelService`, ikonlar ve derleme betiği.
 
 ## Yol Haritası
-- 1. Aşama devamı: `ChatGPT` ve `DeepSeek` sürücüleri.
+- 1. Aşama devamı: `ChatGPT` sürücüsü (DeepSeek v8.0 ile tamamlandı).
 - 2. Aşama: Tamamlandı (Raphael Code yerel çalışma alanı ve geri alma).
 - 3. Aşama: Çoklu model ajan orkestrasyonu.

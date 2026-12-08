@@ -365,7 +365,7 @@ public class MainActivity extends Activity implements AppCore.UiBridge {
         row.addView(st, new LinearLayout.LayoutParams(-2, -2));
 
         webSiteBtn = Ui.pill(this, "", 11.5f, Ui.TEXT, Ui.BUBBLE, 0);
-        webSiteBtn.setOnClickListener(v -> setSite(core.site == Site.GEMINI ? Site.AISTUDIO : Site.GEMINI));
+        webSiteBtn.setOnClickListener(v -> showSitePicker());
         row.addView(webSiteBtn, wl());
         TextView reload = Ui.pill(this, "Yenile", 11.5f, Ui.TEXT, Ui.BUBBLE, 0);
         reload.setOnClickListener(v -> { core.boundChatId = null; core.boundSite = null; session.reload(); core.invalidateUploads(true); core.updateNotif(); });
@@ -452,9 +452,9 @@ public class MainActivity extends Activity implements AppCore.UiBridge {
         final Dialog d = new Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout wrap = new LinearLayout(this); wrap.setPadding(Ui.dp(20), Ui.dp(16), Ui.dp(20), Ui.dp(16));
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setBackground(Ui.round(Ui.BG, 22, Ui.BORDER, 1)); box.setPadding(Ui.dp(18), Ui.dp(18), Ui.dp(18), Ui.dp(16));
-        if (core.site != Site.GEMINI) {
+        if (core.site == Site.AISTUDIO) {
             TextView tt = Ui.text(this, core.site.label + " sohbet çekme", 17, Ui.TEXT); tt.setTypeface(Typeface.SERIF, Typeface.BOLD); box.addView(tt);
-            TextView msg = Ui.text(this, "AI Studio için web sohbet geçmişi çekme özelliği henüz eklenmedi. Şimdilik bu özelliği Gemini kaynağında kullanabilirsin.", 13, Ui.MUTED);
+            TextView msg = Ui.text(this, "AI Studio için web sohbet geçmişi çekme özelliği henüz eklenmedi. Bu özelliği Gemini ve DeepSeek kaynaklarında kullanabilirsin.", 13, Ui.MUTED);
             msg.setLineSpacing(0, 1.28f); LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-1, -2); ml.topMargin = Ui.dp(10); box.addView(msg, ml);
             TextView ok = Ui.pill(this, "Tamam", 13.5f, 0xFFFFFFFF, Ui.TEXT, 0); ok.setOnClickListener(v -> d.dismiss());
             LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(-1, Ui.dp(42)); ol.topMargin = Ui.dp(16); box.addView(ok, ol);
@@ -462,8 +462,8 @@ public class MainActivity extends Activity implements AppCore.UiBridge {
             Window w = d.getWindow(); if (w != null) { w.setBackgroundDrawable(new ColorDrawable(0)); w.setGravity(Gravity.CENTER); w.setDimAmount(0.4f); w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); }
             d.show(); return;
         }
-        TextView tt = Ui.text(this, "Gemini sohbetleri", 17, Ui.TEXT); tt.setTypeface(Typeface.SERIF, Typeface.BOLD); box.addView(tt);
-        final TextView sub = Ui.text(this, "Gemini geçmişi yükleniyor…", 12, Ui.MUTED); LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2); sl.topMargin = Ui.dp(5); box.addView(sub, sl);
+        TextView tt = Ui.text(this, core.site.label + " sohbetleri", 17, Ui.TEXT); tt.setTypeface(Typeface.SERIF, Typeface.BOLD); box.addView(tt);
+        final TextView sub = Ui.text(this, core.site.label + " geçmişi yükleniyor…", 12, Ui.MUTED); LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2); sl.topMargin = Ui.dp(5); box.addView(sub, sl);
         ScrollView sv = new ScrollView(this) { @Override protected void onMeasure(int wS, int hS) { int m = Ui.dp(320); if (MeasureSpec.getMode(hS) == MeasureSpec.UNSPECIFIED || MeasureSpec.getSize(hS) > m) hS = MeasureSpec.makeMeasureSpec(m, MeasureSpec.AT_MOST); super.onMeasure(wS, hS); } };
         sv.setVerticalScrollBarEnabled(false); final LinearLayout listBox = new LinearLayout(this); listBox.setOrientation(LinearLayout.VERTICAL); sv.addView(listBox, new ViewGroup.LayoutParams(-1, -2));
         LinearLayout.LayoutParams svl = new LinearLayout.LayoutParams(-1, -2); svl.topMargin = Ui.dp(12); box.addView(sv, svl);
@@ -481,26 +481,27 @@ public class MainActivity extends Activity implements AppCore.UiBridge {
             sub.setText("Giriş gerekli — Web sekmesinden hesabına gir"); listBox.removeAllViews();
             TextView wb = Ui.pill(this, "Web sekmesini aç", 13, 0xFFFFFFFF, Ui.TEXT, 0); wb.setOnClickListener(v -> { d.dismiss(); showWeb(true); }); listBox.addView(wb, new LinearLayout.LayoutParams(-1, Ui.dp(42))); return;
         }
-        sub.setText(session.isUsable() ? "Başlıklar okunuyor…" : "Gemini oturumu hazırlanıyor…");
+        final Site impSite = core.site;
+        sub.setText(session.isUsable() ? "Başlıklar okunuyor…" : impSite.label + " oturumu hazırlanıyor…");
         session.whenUsable(() -> {
-            if (!alive[0] || core.site != Site.GEMINI) return; sub.setText("Başlıklar okunuyor…");
+            if (!alive[0] || core.site != impSite) return; sub.setText("Başlıklar okunuyor…");
             session.op("listChats", null, r -> {
                 if (!alive[0]) return; listBox.removeAllViews();
                 JSONArray arr = r.optBoolean("ok") ? r.optJSONArray("chats") : null;
-                if (arr == null || arr.length() == 0) { sub.setText("Sohbet bulunamadı"); listBox.addView(Ui.text(this, "Gemini geçmişi boş veya henüz yüklenemedi. Web sekmesinden giriş durumunu kontrol edip Yenile'ye dokunabilirsin.", 12.5f, Ui.MUTED)); return; }
+                if (arr == null || arr.length() == 0) { sub.setText("Sohbet bulunamadı"); listBox.addView(Ui.text(this, impSite.label + " geçmişi boş veya henüz yüklenemedi. Web sekmesinden giriş durumunu kontrol edip Yenile'ye dokunabilirsin.", 12.5f, Ui.MUTED)); return; }
                 sub.setText(arr.length() + " sohbet · yüklemek istediğine dokun");
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject item = arr.optJSONObject(i); if (item == null) continue;
                     final String cTitle = item.optString("title", "Sohbet"), cUrl = item.optString("url", ""); if (cUrl.isEmpty()) continue;
                     TextView row = Ui.text(this, cTitle, 13.5f, Ui.TEXT); row.setSingleLine(true); row.setEllipsize(android.text.TextUtils.TruncateAt.END);
                     row.setPadding(Ui.dp(12), Ui.dp(11), Ui.dp(12), Ui.dp(11)); row.setBackground(Ui.ripple(Ui.round(Ui.SURFACE, 12, Ui.BORDER, 1)));
-                    row.setOnClickListener(v -> { alive[1] = true; d.dismiss(); importGeminiChat(cTitle, cUrl); });
+                    row.setOnClickListener(v -> { alive[1] = true; d.dismiss(); importWebChat(impSite, cTitle, cUrl); });
                     LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2); if (i > 0) rl.topMargin = Ui.dp(6); listBox.addView(row, rl);
                 }
             }, 25000);
         });
     }
-    private void importGeminiChat(final String title, final String url) {
+    private void importWebChat(final Site impSite, final String title, final String url) {
         if (core.generating) { toast("Önce yanıtın bitmesini bekle ya da durdur"); return; }
         final int seq = ++core.importSeq; final Dialog ld = new Dialog(this); ld.requestWindowFeature(Window.FEATURE_NO_TITLE); ld.setCancelable(false);
         LinearLayout wrap = new LinearLayout(this); wrap.setPadding(Ui.dp(26), Ui.dp(16), Ui.dp(26), Ui.dp(16));
@@ -510,7 +511,7 @@ public class MainActivity extends Activity implements AppCore.UiBridge {
         TextView cancel = Ui.pill(this, "İptal", 13, Ui.MUTED, Ui.SURFACE, Ui.BORDER); cancel.setOnClickListener(v -> { core.importSeq++; session.cancelQueue(); ld.dismiss(); });
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, Ui.dp(40)); cl.topMargin = Ui.dp(14); box.addView(cancel, cl); wrap.addView(box, new LinearLayout.LayoutParams(-1, -2)); ld.setContentView(wrap);
         Window w = ld.getWindow(); if (w != null) { w.setBackgroundDrawable(new ColorDrawable(0)); w.setGravity(Gravity.CENTER); w.setDimAmount(0.4f); w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); } ld.show();
-        core.boundChatId = null; core.boundSite = null; session.open(Site.GEMINI, url);
+        core.boundChatId = null; core.boundSite = null; session.open(impSite, url);
         final Runnable[] to = { () -> { if (seq == core.importSeq && ld.isShowing()) { core.importSeq++; session.cancelQueue(); ld.dismiss(); toast("Sohbet zamanında yüklenemedi, Web sekmesinden kontrol et"); } } };
         h.postDelayed(to[0], 55000);
         session.whenUsable(() -> {
@@ -521,7 +522,7 @@ public class MainActivity extends Activity implements AppCore.UiBridge {
                 final List<Msg> msgs = new ArrayList<>(); final List<List<String>> imgUrls = new ArrayList<>(); int tot = 0;
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject o = arr.optJSONObject(i); if (o == null) continue; String role = "a".equals(o.optString("role")) ? Msg.AI : Msg.USER;
-                    Msg m = new Msg(role, o.optString("text", ""), null, role.equals(Msg.AI) ? Site.GEMINI.id : null);
+                    Msg m = new Msg(role, o.optString("text", ""), null, role.equals(Msg.AI) ? impSite.id : null);
                     List<String> u = new ArrayList<>(); JSONArray ia = o.optJSONArray("imgs"); if (ia != null) for (int k = 0; k < ia.length(); k++) { String s = ia.optString(k); if (!s.isEmpty()) u.add(s); }
                     tot += u.size(); msgs.add(m); imgUrls.add(u);
                 }
@@ -529,7 +530,7 @@ public class MainActivity extends Activity implements AppCore.UiBridge {
                 if (tot > 0) st.setText(title + "\n\nGörseller indiriliyor (" + tot + ")…");
                 importTurnsImages(msgs, imgUrls, 0, seq, () -> {
                     if (seq != core.importSeq) return; core.importSeq++; if (!isFinishing() && !isDestroyed() && ld.isShowing()) ld.dismiss(); session.markUsed();
-                    Chat c = new Chat(); c.title = core.makeTitle(title); c.site = Site.GEMINI.id; c.msgs.addAll(msgs); core.finishImportedChat(c); toast("Sohbet yüklendi (" + c.msgs.size() + " mesaj)");
+                    Chat c = new Chat(); c.title = core.makeTitle(title); c.site = impSite.id; c.msgs.addAll(msgs); core.finishImportedChat(c); toast("Sohbet yüklendi (" + c.msgs.size() + " mesaj)");
                 });
             }, 45000);
         });
@@ -1068,7 +1069,24 @@ public class MainActivity extends Activity implements AppCore.UiBridge {
     private String thinking() { return core.thinking(); }
     private String maxOutput() { return core.maxOutput(); }
     private void pushPrefs() { core.pushPrefs(); }
-    private void updateChip() { String lv = core.thinking(); int i = 0; for (int k = 0; k < LEVELS.length; k++) if (LEVELS[k].equals(lv)) i = k; chipTv.setText(core.site.label + " · " + (i == 0 ? "Otomatik" : LEVEL_LABELS[i]) + "  ▾"); updateWebBar(); }
+    private void showSitePicker() {
+        Site[] ss = Site.values();
+        String[] labels = new String[ss.length];
+        for (int i = 0; i < ss.length; i++) labels[i] = ss[i].label + (ss[i] == core.site ? " ✓" : "");
+        new AlertDialog.Builder(this).setTitle("Kaynak seç").setItems(labels, (d, w) -> setSite(ss[w])).show();
+    }
+
+    private void updateChip() {
+        if (core.site == Site.DEEPSEEK) {
+            boolean th = "on".equals(core.thinking());
+            boolean ws = core.webSearch();
+            chipTv.setText(core.site.label + " · " + (th ? "Düşünme" : "Normal") + (ws ? " · Web" : "") + "  ▾");
+            updateWebBar();
+            return;
+        }
+        String lv = core.thinking(); int i = 0; for (int k = 0; k < LEVELS.length; k++) if (LEVELS[k].equals(lv)) i = k;
+        chipTv.setText(core.site.label + " · " + (i == 0 ? "Otomatik" : LEVEL_LABELS[i]) + "  ▾"); updateWebBar();
+    }
 
     private void setSite(final Site s) { if (s == core.site) return; if (core.generating) { toast("Önce yanıtın bitmesini bekle ya da durdur"); return; } if (core.chat.msgs.isEmpty()) { core.applySiteSwitch(s, false); updateChip(); return; } showSwitchDialog(s.label, () -> { core.applySiteSwitch(s, true); updateChip(); }, () -> { core.applySiteSwitch(s, false); updateChip(); }); }
     private void showSwitchDialog(String targetLabel, final Runnable onTransfer, final Runnable onFresh) {
@@ -1143,86 +1161,125 @@ public class MainActivity extends Activity implements AppCore.UiBridge {
             c.addView(row, rl);
         }
 
-        TextView th = Ui.text(this, "Düşünme düzeyi", 11.5f, Ui.MUTED);
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
-        tl.topMargin = Ui.dp(18);
-        c.addView(th, tl);
-        int count = core.site == Site.AISTUDIO ? LEVELS.length : 4;
-        String cur = thinking();
-        if (count <= 4) {
-            LinearLayout chips = new LinearLayout(this);
-            for (int i = 0; i < count; i++) {
-                final String lv = LEVELS[i];
-                boolean sel = lv.equals(cur);
-                TextView p = Ui.pill(this, LEVEL_LABELS[i], 12.5f, sel ? 0xFFFFFFFF : Ui.TEXT, sel ? Ui.TEXT : Ui.SURFACE, sel ? 0 : Ui.BORDER);
-                p.setOnClickListener(v -> { d.dismiss(); setThinking(lv); });
-                LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, Ui.dp(38), 1f);
-                if (i < count - 1) pl.rightMargin = Ui.dp(6);
-                chips.addView(p, pl);
-            }
-            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
-            cl.topMargin = Ui.dp(8);
-            c.addView(chips, cl);
+        if (core.site == Site.DEEPSEEK) {
+            TextView th = Ui.text(this, "Düşünme modu (DeepThink)", 11.5f, Ui.MUTED);
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
+            tl.topMargin = Ui.dp(18);
+            c.addView(th, tl);
+            boolean thOn = "on".equals(thinking());
+            LinearLayout tRow = new LinearLayout(this);
+            TextView tOff = Ui.pill(this, "Kapalı", 12.5f, !thOn ? 0xFFFFFFFF : Ui.TEXT, !thOn ? Ui.TEXT : Ui.SURFACE, !thOn ? 0 : Ui.BORDER);
+            tOff.setOnClickListener(v -> { d.dismiss(); setThinking(""); });
+            LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, Ui.dp(38), 1f); p1.rightMargin = Ui.dp(6);
+            tRow.addView(tOff, p1);
+            TextView tOnBtn = Ui.pill(this, "Açık", 12.5f, thOn ? 0xFFFFFFFF : Ui.TEXT, thOn ? Ui.TEXT : Ui.SURFACE, thOn ? 0 : Ui.BORDER);
+            tOnBtn.setOnClickListener(v -> { d.dismiss(); setThinking("on"); });
+            tRow.addView(tOnBtn, new LinearLayout.LayoutParams(0, Ui.dp(38), 1f));
+            LinearLayout.LayoutParams tcl = new LinearLayout.LayoutParams(-1, -2); tcl.topMargin = Ui.dp(8);
+            c.addView(tRow, tcl);
+
+            TextView wh = Ui.text(this, "Web araması", 11.5f, Ui.MUTED);
+            LinearLayout.LayoutParams wl2 = new LinearLayout.LayoutParams(-2, -2);
+            wl2.topMargin = Ui.dp(16);
+            c.addView(wh, wl2);
+            boolean wsOn = core.webSearch();
+            LinearLayout wRow = new LinearLayout(this);
+            TextView wOff = Ui.pill(this, "Kapalı", 12.5f, !wsOn ? 0xFFFFFFFF : Ui.TEXT, !wsOn ? Ui.TEXT : Ui.SURFACE, !wsOn ? 0 : Ui.BORDER);
+            wOff.setOnClickListener(v -> { d.dismiss(); core.setWebSearch(false); updateChip(); });
+            LinearLayout.LayoutParams wp1 = new LinearLayout.LayoutParams(0, Ui.dp(38), 1f); wp1.rightMargin = Ui.dp(6);
+            wRow.addView(wOff, wp1);
+            TextView wOnBtn = Ui.pill(this, "Açık", 12.5f, wsOn ? 0xFFFFFFFF : Ui.TEXT, wsOn ? Ui.TEXT : Ui.SURFACE, wsOn ? 0 : Ui.BORDER);
+            wOnBtn.setOnClickListener(v -> { d.dismiss(); core.setWebSearch(true); updateChip(); });
+            wRow.addView(wOnBtn, new LinearLayout.LayoutParams(0, Ui.dp(38), 1f));
+            LinearLayout.LayoutParams wcl = new LinearLayout.LayoutParams(-1, -2); wcl.topMargin = Ui.dp(8);
+            c.addView(wRow, wcl);
+
+            TextView n = Ui.text(this, "DeepSeek'te Düşünme (DeepThink) ve Web araması aç/kapa seçenekleri kullanılır. İlk giriş için Web sekmesini açabilirsin.", 10.5f, Ui.MUTED);
+            LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, -2);
+            nl.topMargin = Ui.dp(14);
+            c.addView(n, nl);
         } else {
-            int[][] rows = {{0, 3}, {3, count}};
-            for (int r = 0; r < rows.length; r++) {
+            TextView th = Ui.text(this, "Düşünme düzeyi", 11.5f, Ui.MUTED);
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
+            tl.topMargin = Ui.dp(18);
+            c.addView(th, tl);
+            int count = core.site == Site.AISTUDIO ? LEVELS.length : 4;
+            String cur = thinking();
+            if (count <= 4) {
                 LinearLayout chips = new LinearLayout(this);
-                for (int i = rows[r][0]; i < rows[r][1]; i++) {
+                for (int i = 0; i < count; i++) {
                     final String lv = LEVELS[i];
                     boolean sel = lv.equals(cur);
                     TextView p = Ui.pill(this, LEVEL_LABELS[i], 12.5f, sel ? 0xFFFFFFFF : Ui.TEXT, sel ? Ui.TEXT : Ui.SURFACE, sel ? 0 : Ui.BORDER);
                     p.setOnClickListener(v -> { d.dismiss(); setThinking(lv); });
                     LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, Ui.dp(38), 1f);
-                    if (i < rows[r][1] - 1) pl.rightMargin = Ui.dp(6);
+                    if (i < count - 1) pl.rightMargin = Ui.dp(6);
                     chips.addView(p, pl);
                 }
                 LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
-                cl.topMargin = Ui.dp(r == 0 ? 8 : 6);
+                cl.topMargin = Ui.dp(8);
                 c.addView(chips, cl);
+            } else {
+                int[][] rows = {{0, 3}, {3, count}};
+                for (int r = 0; r < rows.length; r++) {
+                    LinearLayout chips = new LinearLayout(this);
+                    for (int i = rows[r][0]; i < rows[r][1]; i++) {
+                        final String lv = LEVELS[i];
+                        boolean sel = lv.equals(cur);
+                        TextView p = Ui.pill(this, LEVEL_LABELS[i], 12.5f, sel ? 0xFFFFFFFF : Ui.TEXT, sel ? Ui.TEXT : Ui.SURFACE, sel ? 0 : Ui.BORDER);
+                        p.setOnClickListener(v -> { d.dismiss(); setThinking(lv); });
+                        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, Ui.dp(38), 1f);
+                        if (i < rows[r][1] - 1) pl.rightMargin = Ui.dp(6);
+                        chips.addView(p, pl);
+                    }
+                    LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
+                    cl.topMargin = Ui.dp(r == 0 ? 8 : 6);
+                    c.addView(chips, cl);
+                }
             }
-        }
 
-        if (core.site.modelPicker) {
-            TextView mh = Ui.text(this, "Model", 11.5f, Ui.MUTED);
-            LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-2, -2);
-            ml.topMargin = Ui.dp(18);
-            c.addView(mh, ml);
-            String m = prefs.getString("model_" + core.site.id, "");
-            TextView mb = Ui.pill(this, (m.isEmpty() ? "Sitenin varsayılanı" : m) + "   ›", 13, Ui.TEXT, Ui.SURFACE, Ui.BORDER);
-            mb.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            mb.setOnClickListener(v -> { d.dismiss(); pickModel(); });
-            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, Ui.dp(44));
-            bl.topMargin = Ui.dp(8);
-            c.addView(mb, bl);
-            String curOut = maxOutput();
-            TextView oh = Ui.text(this, "Output uzunluğu · " + curOut, 11.5f, Ui.MUTED);
-            LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-2, -2);
-            olp.topMargin = Ui.dp(18);
-            c.addView(oh, olp);
-            LinearLayout orow = new LinearLayout(this);
-            String[] oVals = {"65536", "262144", "1048576"};
-            String[] oLbls = {"65K", "262K", "1M"};
-            boolean isPre = "65536".equals(curOut) || "262144".equals(curOut) || "1048576".equals(curOut);
-            for (int i = 0; i < 3; i++) {
-                final String ov = oVals[i];
-                boolean sel = ov.equals(curOut);
-                TextView p = Ui.pill(this, oLbls[i], 12.5f, sel ? 0xFFFFFFFF : Ui.TEXT, sel ? Ui.TEXT : Ui.SURFACE, sel ? 0 : Ui.BORDER);
-                p.setOnClickListener(v -> { d.dismiss(); setMaxOutput(ov); });
-                LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, Ui.dp(38), 1f);
-                pl.rightMargin = Ui.dp(6);
-                orow.addView(p, pl);
+            if (core.site.modelPicker) {
+                TextView mh = Ui.text(this, "Model", 11.5f, Ui.MUTED);
+                LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-2, -2);
+                ml.topMargin = Ui.dp(18);
+                c.addView(mh, ml);
+                String m = prefs.getString("model_" + core.site.id, "");
+                TextView mb = Ui.pill(this, (m.isEmpty() ? "Sitenin varsayılanı" : m) + "   ›", 13, Ui.TEXT, Ui.SURFACE, Ui.BORDER);
+                mb.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                mb.setOnClickListener(v -> { d.dismiss(); pickModel(); });
+                LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, Ui.dp(44));
+                bl.topMargin = Ui.dp(8);
+                c.addView(mb, bl);
+                String curOut = maxOutput();
+                TextView oh = Ui.text(this, "Output uzunluğu · " + curOut, 11.5f, Ui.MUTED);
+                LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-2, -2);
+                olp.topMargin = Ui.dp(18);
+                c.addView(oh, olp);
+                LinearLayout orow = new LinearLayout(this);
+                String[] oVals = {"65536", "262144", "1048576"};
+                String[] oLbls = {"65K", "262K", "1M"};
+                boolean isPre = "65536".equals(curOut) || "262144".equals(curOut) || "1048576".equals(curOut);
+                for (int i = 0; i < 3; i++) {
+                    final String ov = oVals[i];
+                    boolean sel = ov.equals(curOut);
+                    TextView p = Ui.pill(this, oLbls[i], 12.5f, sel ? 0xFFFFFFFF : Ui.TEXT, sel ? Ui.TEXT : Ui.SURFACE, sel ? 0 : Ui.BORDER);
+                    p.setOnClickListener(v -> { d.dismiss(); setMaxOutput(ov); });
+                    LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, Ui.dp(38), 1f);
+                    pl.rightMargin = Ui.dp(6);
+                    orow.addView(p, pl);
+                }
+                TextView cp = Ui.pill(this, "Özel", 12.5f, !isPre ? 0xFFFFFFFF : Ui.TEXT, !isPre ? Ui.TEXT : Ui.SURFACE, !isPre ? 0 : Ui.BORDER);
+                cp.setOnClickListener(v -> { d.dismiss(); askMaxOutput(); });
+                orow.addView(cp, new LinearLayout.LayoutParams(0, Ui.dp(38), 1f));
+                LinearLayout.LayoutParams orl = new LinearLayout.LayoutParams(-1, -2);
+                orl.topMargin = Ui.dp(8);
+                c.addView(orow, orl);
+            } else {
+                TextView n = Ui.text(this, "Ücretsiz Gemini'de model sabit (Auto); sadece düşünme düzeyi seçilebilir.", 10.5f, Ui.MUTED);
+                LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, -2);
+                nl.topMargin = Ui.dp(14);
+                c.addView(n, nl);
             }
-            TextView cp = Ui.pill(this, "Özel", 12.5f, !isPre ? 0xFFFFFFFF : Ui.TEXT, !isPre ? Ui.TEXT : Ui.SURFACE, !isPre ? 0 : Ui.BORDER);
-            cp.setOnClickListener(v -> { d.dismiss(); askMaxOutput(); });
-            orow.addView(cp, new LinearLayout.LayoutParams(0, Ui.dp(38), 1f));
-            LinearLayout.LayoutParams orl = new LinearLayout.LayoutParams(-1, -2);
-            orl.topMargin = Ui.dp(8);
-            c.addView(orow, orl);
-        } else {
-            TextView n = Ui.text(this, "Ücretsiz Gemini'de model sabit (Auto); sadece düşünme düzeyi seçilebilir.", 10.5f, Ui.MUTED);
-            LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, -2);
-            nl.topMargin = Ui.dp(14);
-            c.addView(n, nl);
         }
         d.show();
     }
