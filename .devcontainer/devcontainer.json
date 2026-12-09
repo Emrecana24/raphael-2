@@ -10,5 +10,5 @@
     }
   },
   "postCreateCommand": "[ -x \"$HOME/.raphael-cs/csctl.sh\" ] || ( [ -f server/install.sh ] && bash server/install.sh ) >/tmp/rph-cs-install.log 2>&1 || true",
-  "postStartCommand": "[ -x \"$HOME/.raphael-cs/csctl.sh\" ] && nohup bash \"$HOME/.raphael-cs/csctl.sh\" start >/tmp/rph-cs-start.log 2>&1 </dev/null &"
+  "postStartCommand": "[ -x \"$HOME/.raphael-cs/csctl.sh\" ] && bash \"$HOME/.raphael-cs/csctl.sh\" start >/tmp/rph-cs-start.log 2>&1 </dev/null || true"
 }

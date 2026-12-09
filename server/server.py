@@ -13,7 +13,19 @@ def def_cwd():
     wf=str(md.get("workspaceFolder") or "").strip()
     if wf and os.path.isdir(wf): return wf
   except Exception: pass
+  try:
+    rp=os.environ.get("GITHUB_REPOSITORY","").strip()
+    if not rp and os.path.isfile("/workspaces/.codespaces/shared/user-secrets-envs.json"):
+      rp=str(json.load(open("/workspaces/.codespaces/shared/user-secrets-envs.json",encoding="utf-8")).get("GITHUB_REPOSITORY") or "").strip()
+    if rp and "/" in rp:
+      cand=os.path.join("/workspaces",rp.split("/")[-1])
+      if os.path.isdir(cand): return cand
+  except Exception: pass
   if os.path.isdir("/workspaces/raphael-2"): return "/workspaces/raphael-2"
+  try:
+    ds=[os.path.join("/workspaces",x) for x in sorted(os.listdir("/workspaces")) if not x.startswith(".") and os.path.isdir(os.path.join("/workspaces",x))]
+    if len(ds)==1: return ds[0]
+  except Exception: pass
   return os.getcwd()
 CWD=def_cwd()
 def get_cs():
@@ -21,7 +33,11 @@ def get_cs():
   if v: return v
   try:
     md=json.load(open("/workspaces/.codespaces/shared/merged_devcontainer.json",encoding="utf-8"))
-    return str((md.get("remoteEnv") or {}).get("CODESPACE_NAME") or "").strip()
+    v=str((md.get("remoteEnv") or {}).get("CODESPACE_NAME") or "").strip()
+    if v: return v
+  except Exception: pass
+  try:
+    return str(json.load(open("/workspaces/.codespaces/shared/user-secrets-envs.json",encoding="utf-8")).get("CODESPACE_NAME") or "").strip()
   except Exception: return ""
 CS_REAL=os.path.realpath(B); TD_REAL=os.path.realpath(TD); UM=os.path.join(UD,"meta.json")
 SKIP={".git",".gradle","build","node_modules",".raphael-cs",".raphael_undo"}
@@ -313,7 +329,9 @@ class H(BaseHTTPRequestHandler):
     if not self.auth(): return
     p=self.path.split("?",1)[0]
     if p=="/health":
-      with LK: rn=sum(1 for j in JOBS.values() if not j["done"]); c=CWD
+      with LK:
+        if not os.path.isdir(CWD) or not CWD.startswith("/workspaces/"): CWD=def_cwd()
+        rn=sum(1 for j in JOBS.values() if not j["done"]); c=CWD
       return self.sj(200,{"ok":True,"cs":get_cs(),"cwd":c,"up":int(time.time()-ST),"running":rn,"ver":3,"undo":ucnt(),"cf_url":(open(os.path.join(B,"cf.url")).read().strip() if os.path.isfile(os.path.join(B,"cf.url")) else "")})
     if p.startswith("/job/"):
       j=JOBS.get(p[5:])

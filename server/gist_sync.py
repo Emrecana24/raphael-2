@@ -23,6 +23,20 @@ raw = ((data.get("files") or {}).get("tunnels.json") or {}).get("content") or "{
 try: mp = json.loads(raw)
 except Exception: mp = {}
 mp[cs] = {"url": url, "ts": int(time.time())}
+now = int(time.time())
+clean = {}
+for k, v in mp.items():
+    if not isinstance(v, dict): continue
+    u = str(v.get("url") or ""); ts = int(v.get("ts") or 0)
+    if not u: continue
+    if k == cs: clean[k] = v; continue
+    age = now - ts
+    is_cf = "trycloudflare.com" in u
+    # trycloudflare 6 saatten eskiyse, devtunnel 30 gunden eskiyse temizle
+    if is_cf and age > 6 * 3600: continue
+    if age > 30 * 86400: continue
+    clean[k] = v
+mp = clean
 body = json.dumps({"files": {"tunnels.json": {"content": json.dumps(mp, ensure_ascii=False, indent=2)}}}).encode("utf-8")
 hdr["Content-Type"] = "application/json"
 preq = urllib.request.Request("https://api.github.com/gists/" + gid, data=body, headers=hdr, method="PATCH")

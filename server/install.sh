@@ -44,10 +44,10 @@ if gid and pat and not os.path.isfile(gf):
     open(gf, "w", encoding="utf-8").write(json.dumps({"gist_id": gid, "pat": pat, "cs": cs}))
     os.chmod(gf, 0o600)
 PY
-[ -x "$B/cloudflared" ] || { curl -fsSL -o "$B/cloudflared" https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x "$B/cloudflared"; } || true
+[ -x "$B/cloudflared" ] || { curl -fsSL --retry 2 -o "$B/cloudflared" https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x "$B/cloudflared"; } || true
 DP="/usr/local/share/docker-init.sh"
 if [ -f "$DP" ] && ! grep -q "raphael-cs" "$DP"; then
-  HOOK='for _u in "$HOME" /home/codespace /home/vscode; do\n  if [ -x "$_u/.raphael-cs/csctl.sh" ]; then\n    HOME="$_u" nohup bash "$_u/.raphael-cs/csctl.sh" start >/tmp/rph-cs-start.log 2>&1 </dev/null &\n    break\n  fi\ndone\n'
+  HOOK='for _u in "$HOME" /home/codespace /home/vscode; do\n  if [ -x "$_u/.raphael-cs/csctl.sh" ]; then\n    _ow=$(stat -c "%U" "$_u/.raphael-cs" 2>/dev/null || echo "")\n    if [ "$(id -u)" = "0" ] && [ -n "$_ow" ] && [ "$_ow" != "root" ] && id "$_ow" >/dev/null 2>&1; then\n      su -s /bin/bash "$_ow" -c "HOME=$_u nohup bash $_u/.raphael-cs/csctl.sh start >/tmp/rph-cs-start.log 2>&1 </dev/null &" >/dev/null 2>&1 || true\n    else\n      HOME="$_u" nohup bash "$_u/.raphael-cs/csctl.sh" start >/tmp/rph-cs-start.log 2>&1 </dev/null &\n    fi\n    break\n  fi\ndone\n'
   if [ -w "$DP" ]; then
     python3 -c "import sys;p=sys.argv[1];hk=sys.argv[2];s=open(p).read();i=s.rfind('exec \"\$@\"');open(p,'w').write(s[:i]+hk.replace('\\\\n','\n')+s[i:]) if i>=0 else None" "$DP" "$HOOK" 2>/dev/null || true
   elif command -v sudo >/dev/null 2>&1; then

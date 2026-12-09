@@ -1,11 +1,15 @@
-# Raphael (v8.0)
+# Raphael (v9.0)
 
 Android (native Java) hafif AI sohbet kabuğu. Gemini (`gemini.google.com`), AI Studio (`aistudio.google.com`) ve DeepSeek (`chat.deepseek.com`) web arayüzlerini tek oturumlu arka plan WebView içinde çalıştırır.
 
 ## Ortam ve AI Geliştirme Kuralları
 - Hedef: Samsung Galaxy A8 (Android 8 / minSdk 26, targetSdk 34, 3 GB RAM), sıfır harici kütüphane.
-- Codespaces (Ubuntu): Geliştirici telefondan çalışır. Komutlar tek satırda ve tek kod bloğu içinde verilmeli (iç içe üçlü backtick kullanılmamalı), çıktı `rm -f kontrol.txt` sonrası `kontrol.txt` dosyasına yazılmalı; mobil yapıştırma için komutlar kısa tutulmalıdır.
+- Codespaces (Ubuntu): Geliştirici telefondan çalışır. MCP veya tek satırlı terminal ile çalışılır; büyük derleme/push çıktıları `rm -f kontrol.txt` sonrası `kontrol.txt` dosyasına yazılabilir.
 - Tasarım: Mevcut sıcak tema (`14.5sp`) ve Web sekmesindeki Arka plan görüntü kapalı modu RAM tasarrufu için korunmalıdır.
+
+## v9.0 Yenilikler
+- Codespaces Yeniden Bağlanma Kesin Çözümü (`server/csctl.sh`, `server/install.sh`, `server/server.py`, `.devcontainer/devcontainer.json`, `CsManager.java`, `CsGhApi.java`): Boot sırasında `user-secrets-envs.json` / `merged_devcontainer.json` üzerinden `GITHUB_TOKEN` ve `CODESPACE_NAME` yükleme (`gh codespace ports visibility 7788:public` artık açılışta çalışır), `.start.lock` ile `docker-init.sh` / `postStartCommand` yarışını önleme, `setsid` `_portpub`, `60 sn` tünel beklemesi, `3x` `gist_sync.py` tekrarı, `/proc/<pid>/cmdline` PID doğrulaması, `install.sh` `root->user` `su` kancası, `postStartCommand` yaşam döngüsü düzeltmesi, `server.py` `def_cwd`/`get_cs` yedekleri ve `CsManager` içinde ölü `trycloudflare.com` URL kilidinin (`badCf`) kaldırılıp `app.github.dev` bağlantısında bayat tünelin ezilmemesi.
+- Repo Silme (`CsMachinesUi.java`, `CsGhApi.deleteRepo`): Repolar listesinde uzun basma + repo adını elle yazarak çift onay + bağlı Codespace makinelerini önce silip ardından repoyu kalıcı silme.
 
 ## v8.0 Yenilikler
 - DeepSeek Surucusu (`chat.deepseek.com`): Tek oturumlu WebView icinde DeepSeek destegi, DeepThink (Derin Dusunme) ac/kapa ve canli dusunme kutusu, Akilli Arama (Web aramasi) ac/kapa, web'den sohbet gecmisi alma (`listChats` / `readChat`) ve tekli/coklu dosya/gorsel yukleme.

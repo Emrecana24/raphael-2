@@ -290,6 +290,7 @@ public class CsMachinesUi {
                     if (css != null && !css.isEmpty()) showRepoCodespacesDialog(c, parentD, mgr, selAcc, rp, css, gistUrls, pendingTask, () -> { load(); if (onParent != null) onParent.run(); }, onSync);
                     else { parentD.dismiss(); showCreateCodespaceDialog(c, mgr, selAcc, rp, null, pendingTask, onSync); }
                 });
+                row.setOnLongClickListener(v -> { showDeleteRepoConfirm(c, mgr, selAcc, rp, css, () -> { load(); if (onParent != null) onParent.run(); }); return true; });
                 list.addView(row, lpTop(6));
             }
             moreBtn.setVisibility(hasMore ? View.VISIBLE : View.GONE);
@@ -383,6 +384,45 @@ public class CsMachinesUi {
         };
         bGo.setOnClickListener(runCreate); bOnly.setOnClickListener(runCreate);
         box.addView(bGo, lpTop(10)); box.addView(bOnly, lpTop(6));
+        TextView no = Ui.pill(c, "Iptal", 12.5f, Ui.MUTED, Ui.SURFACE, Ui.BORDER); no.setOnClickListener(v -> d.dismiss()); box.addView(no, lpTop(6)); d.show();
+    }
+    private static void showDeleteRepoConfirm(final Context c, final CsManager mgr, final CsProfiles.Account acc, final CsGhApi.RepoInfo rp, final List<CsGhApi.RemoteCs> css, final Runnable onDone) {
+        LinearLayout box = CodeUi.dialogBox(c); final Dialog d = CodeUi.themedDialog(c, box);
+        TextView tt = Ui.text(c, "Repoyu Sil", 16.5f, Ui.RED); tt.setTypeface(Typeface.SERIF, Typeface.BOLD); box.addView(tt);
+        box.addView(Ui.text(c, rp.fullName + (rp.isPrivate ? " [Private]" : " [Public]"), 12, Ui.ACCENT), lpTop(3));
+        int csN = css == null ? 0 : css.size();
+        box.addView(Ui.text(c, "Bu islem GERI ALINAMAZ. " + (csN > 0 ? ("Repoya bagli " + csN + " Codespace once silinecek. ") : "") + "Onaylamak icin repo adini yazin:", 11.5f, Ui.MUTED), lpTop(6));
+        final EditText ed = inp(c, "Onay: " + rp.name, "", false);
+        box.addView(ed, lpTop(8));
+        final TextView stTv = Ui.text(c, "", 11.5f, Ui.MUTED); box.addView(stTv, lpTop(6));
+        final TextView bDel = Ui.pill(c, "Repoyu Sil", 13, 0xFFFFFFFF, Ui.RED, 0);
+        bDel.setEnabled(false); bDel.setAlpha(0.5f);
+        ed.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int k) {}
+            public void onTextChanged(CharSequence s, int a, int b, int k) {}
+            public void afterTextChanged(Editable e) { boolean ok = e.toString().trim().equals(rp.name); bDel.setEnabled(ok); bDel.setAlpha(ok ? 1f : 0.5f); }
+        });
+        final Runnable doDelete = () -> {
+            bDel.setEnabled(false); ed.setEnabled(false);
+            final List<CsGhApi.RemoteCs> list = css == null ? new ArrayList<>() : new ArrayList<>(css);
+            final int[] idx = {0};
+            Runnable next = new Runnable() { public void run() {
+                if (idx[0] >= list.size()) {
+                    stTv.setText("Repo siliniyor..."); stTv.setTextColor(Ui.AMBER);
+                    CsGhApi.deleteRepo(acc.pat, rp.owner, rp.name, (ok, s, msg) -> {
+                        if (!ok) { stTv.setText(msg); stTv.setTextColor(Ui.RED); bDel.setEnabled(true); ed.setEnabled(true); return; }
+                        d.dismiss(); Toast.makeText(c, "Silindi: " + rp.fullName, Toast.LENGTH_SHORT).show(); if (onDone != null) onDone.run();
+                    });
+                    return;
+                }
+                CsGhApi.RemoteCs rc = list.get(idx[0]++);
+                stTv.setText("Codespace siliniyor (" + idx[0] + "/" + list.size() + "): " + rc.name); stTv.setTextColor(Ui.AMBER);
+                CsGhApi.deleteCodespace(acc.pat, rc.name, (ok, s, msg) -> { CsProfiles.Machine em = mgr.cfg.profiles.findByCsName(rc.name); if (em != null) mgr.cfg.profiles.deleteMachine(em.id); run(); });
+            }};
+            next.run();
+        };
+        bDel.setOnClickListener(v -> doDelete.run());
+        box.addView(bDel, lpTop(10));
         TextView no = Ui.pill(c, "Iptal", 12.5f, Ui.MUTED, Ui.SURFACE, Ui.BORDER); no.setOnClickListener(v -> d.dismiss()); box.addView(no, lpTop(6)); d.show();
     }
     private interface RepoCallback { void onRepo(CsGhApi.RepoInfo rp); }

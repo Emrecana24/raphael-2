@@ -53,7 +53,15 @@ public class CsManager {
     public void connectMachine(CsProfiles.Machine m, String liveUrl, String cfUrl, String cwd, String task) {
         if (m == null) return;
         if (cwd != null && !cwd.isEmpty()) curCwd = cwd;
-        if (cfUrl != null && !cfUrl.isEmpty()) m.tunnelUrl = cfUrl; else if (liveUrl != null && !liveUrl.isEmpty() && !liveUrl.equals(m.url)) m.tunnelUrl = liveUrl;
+        else if (!m.repo.isEmpty() && m.repo.contains("/")) curCwd = "/workspaces/" + m.repo.substring(m.repo.indexOf('/') + 1);
+        String lu = CsConfig.normUrl(liveUrl), cu = CsConfig.normUrl(cfUrl);
+        if (!cu.isEmpty() && (cu.contains("devtunnels.ms") || !lu.equals(m.url))) {
+            if (!(m.tunnelUrl.contains("devtunnels.ms") && cu.contains("trycloudflare.com"))) m.tunnelUrl = cu;
+        } else if (!lu.isEmpty() && !lu.equals(m.url)) {
+            m.tunnelUrl = lu;
+        } else if (lu.equals(m.url) && !m.tunnelUrl.contains("devtunnels.ms")) {
+            m.tunnelUrl = "";
+        }
         cfg.profiles.saveMachine(m); cfg.profiles.setActive(m.id); panelOpen = true; syncServerGist(m); activate(task);
     }
     public void startOnly(final CsProfiles.Machine m, final VmCb cb) {
@@ -158,15 +166,15 @@ public class CsManager {
             final String gistWarn = gok ? "" : " (Gist yok: " + gmsg + ")";
             CsGhApi.getCodespace(pat, m.csName, (ok, st, msg) -> {
                 if (seq != vmSeq) return;
-                if (ok && "Available".equalsIgnoreCase(st)) { vmStep(seq, "VM acik, sunucu/tunel kontrol ediliyor..." + gistWarn, cb); waitHealth(seq, acc, useGid, m, task, System.currentTimeMillis(), 95, cb); return; }
-                if (ok && ("Starting".equalsIgnoreCase(st) || "Queued".equalsIgnoreCase(st) || "Rebuilding".equalsIgnoreCase(st) || "Creating".equalsIgnoreCase(st))) { vmStep(seq, "VM aciliyor (" + st + ")...", cb); waitVm(seq, acc, useGid, m, task, System.currentTimeMillis(), 120, cb); return; }
+                if (ok && "Available".equalsIgnoreCase(st)) { vmStep(seq, "VM acik, sunucu/tunel kontrol ediliyor..." + gistWarn, cb); waitHealth(seq, acc, useGid, m, task, System.currentTimeMillis(), 150, new String[]{""}, cb); return; }
+                if (ok && ("Starting".equalsIgnoreCase(st) || "Queued".equalsIgnoreCase(st) || "Rebuilding".equalsIgnoreCase(st) || "Creating".equalsIgnoreCase(st))) { vmStep(seq, "VM aciliyor (" + st + ")...", cb); waitVm(seq, acc, useGid, m, task, System.currentTimeMillis(), 150, cb); return; }
                 if (!m.tunnelUrl.contains("devtunnels.ms")) { m.tunnelUrl = ""; cfg.profiles.saveMachine(m); }
                 vmStep(seq, "Codespace baslatiliyor...", cb);
                 CsGhApi.startCodespace(pat, m.csName, (ok2, st2, msg2) -> {
                     if (seq != vmSeq) return;
                     if (!ok2) { vmEnd(seq, false, msg2, cb); return; }
                     vmStep(seq, "VM baslatildi (" + st2 + "), acilmasi bekleniyor...", cb);
-                    waitVm(seq, acc, useGid, m, task, System.currentTimeMillis(), 120, cb);
+                    waitVm(seq, acc, useGid, m, task, System.currentTimeMillis(), 150, cb);
                 });
             });
         });
@@ -187,18 +195,18 @@ public class CsManager {
             CsGhApi.getCodespace(acc.pat, m.csName, (ok, st, msg) -> {
                 if (seq != vmSeq) return;
                 if (!ok) { vmStep(seq, "Durum tekrar soruluyor (" + msg + ") " + sec + " sn", cb); waitVm(seq, acc, gid, m, task, t0, healthMaxSec, cb); return; }
-                if ("Available".equalsIgnoreCase(st)) { vmStep(seq, "VM acildi! Sunucu ve tunel kuruluyor...", cb); waitHealth(seq, acc, gid, m, task, System.currentTimeMillis(), healthMaxSec, cb); return; }
+                if ("Available".equalsIgnoreCase(st)) { vmStep(seq, "VM acildi! Sunucu ve tunel kuruluyor...", cb); waitHealth(seq, acc, gid, m, task, System.currentTimeMillis(), healthMaxSec, new String[]{""}, cb); return; }
                 if ("Shutdown".equalsIgnoreCase(st) || "Stopped".equalsIgnoreCase(st)) { vmEnd(seq, false, "VM baslatilamadi (" + st + ")", cb); return; }
                 vmStep(seq, "VM aciliyor (" + st + ")... " + sec + " sn", cb); waitVm(seq, acc, gid, m, task, t0, healthMaxSec, cb);
             });
         }, 3500);
     }
-    private void waitHealth(final int seq, final CsProfiles.Account acc, final String gid, final CsProfiles.Machine m, final String task, final long t0, final int maxWaitSec, final VmCb cb) {
+    private void waitHealth(final int seq, final CsProfiles.Account acc, final String gid, final CsProfiles.Machine m, final String task, final long t0, final int maxWaitSec, final String[] badCf, final VmCb cb) {
         if (seq != vmSeq) return;
         final long sec = (System.currentTimeMillis() - t0) / 1000;
         Runnable tryEndpoints = () -> {
-            final String cand1 = !m.tunnelUrl.isEmpty() ? m.tunnelUrl : m.url;
-            final String cand2 = (!m.tunnelUrl.isEmpty() && !m.url.isEmpty() && !m.url.equals(m.tunnelUrl)) ? m.url : "";
+            final String cand1 = !m.url.isEmpty() ? m.url : m.tunnelUrl;
+            final String cand2 = (!m.url.isEmpty() && !m.tunnelUrl.isEmpty() && !m.tunnelUrl.equals(m.url)) ? m.tunnelUrl : "";
             CsGhApi.healthCheck(cand1, m.token, (ok, cwd, undo, cfUrl, msg) -> {
                 if (seq != vmSeq) return;
                 if (ok) { onHealthHit(seq, m, cand1, cfUrl, cwd, undo, task, cb); return; }
@@ -206,9 +214,13 @@ public class CsManager {
                     CsGhApi.healthCheck(cand2, m.token, (ok2, cwd2, undo2, cf2, msg2) -> {
                         if (seq != vmSeq) return;
                         if (ok2) { onHealthHit(seq, m, cand2, cf2, cwd2, undo2, task, cb); return; }
-                        afterHealthMiss(seq, acc, gid, m, task, t0, sec, maxWaitSec, msg, cb);
+                        if (!cand2.contains("devtunnels.ms")) { badCf[0] = cand2; m.tunnelUrl = ""; cfg.profiles.saveMachine(m); }
+                        afterHealthMiss(seq, acc, gid, m, task, t0, sec, maxWaitSec, badCf, msg + " | " + msg2, cb);
                     });
-                } else afterHealthMiss(seq, acc, gid, m, task, t0, sec, maxWaitSec, msg, cb);
+                } else {
+                    if (!cand1.equals(m.url) && !cand1.contains("devtunnels.ms")) { badCf[0] = cand1; m.tunnelUrl = ""; cfg.profiles.saveMachine(m); }
+                    afterHealthMiss(seq, acc, gid, m, task, t0, sec, maxWaitSec, badCf, msg, cb);
+                }
             });
         };
         if (!gid.isEmpty() && acc != null && !acc.pat.isEmpty()) {
@@ -216,8 +228,14 @@ public class CsManager {
                 if (seq != vmSeq) return;
                 CsGhApi.TunnelInfo ti = map.get(m.csName);
                 long nowS = System.currentTimeMillis() / 1000;
-                if (ti != null && !ti.url.isEmpty() && (nowS - ti.ts < 3600 || m.tunnelUrl.isEmpty())) {
-                    if (!ti.url.equals(m.tunnelUrl)) { m.tunnelUrl = ti.url; cfg.profiles.saveMachine(m); }
+                if (ti != null && !ti.url.isEmpty()) {
+                    String gu = CsConfig.normUrl(ti.url);
+                    boolean isCf = gu.contains("trycloudflare.com");
+                    boolean isDt = gu.contains("devtunnels.ms");
+                    boolean fresh = (nowS - ti.ts) < 3600;
+                    boolean notBad = !gu.equals(badCf[0]);
+                    boolean usable = isDt || (isCf && fresh && notBad && !m.tunnelUrl.contains("devtunnels.ms"));
+                    if (usable && !gu.equals(m.tunnelUrl)) { m.tunnelUrl = gu; cfg.profiles.saveMachine(m); }
                 }
                 tryEndpoints.run();
             });
@@ -226,16 +244,24 @@ public class CsManager {
     private void onHealthHit(int seq, CsProfiles.Machine m, String liveUrl, String cfUrl, String cwd, int undo, String task, VmCb cb) {
         if (seq != vmSeq) return;
         vmBusy = false; vmStage = ""; if (!cwd.isEmpty()) curCwd = cwd; canUndo = undo > 0;
-        if (cfUrl != null && !cfUrl.isEmpty()) m.tunnelUrl = cfUrl; else if (!liveUrl.equals(m.url)) m.tunnelUrl = liveUrl;
+        String lu = CsConfig.normUrl(liveUrl), cu = CsConfig.normUrl(cfUrl);
+        if (!cu.isEmpty() && (cu.contains("devtunnels.ms") || !lu.equals(m.url))) {
+            boolean keepDt = m.tunnelUrl.contains("devtunnels.ms") && cu.contains("trycloudflare.com");
+            if (!keepDt) m.tunnelUrl = cu;
+        } else if (!lu.isEmpty() && !lu.equals(m.url)) {
+            m.tunnelUrl = lu;
+        } else if (lu.equals(m.url) && !m.tunnelUrl.contains("devtunnels.ms")) {
+            m.tunnelUrl = "";
+        }
         cfg.profiles.saveMachine(m); cfg.profiles.setActive(m.id); syncServerGist(m);
         host.csUiChanged(); host.csUpdateStatus();
         if (cb != null) cb.onDone(true, "Baglandi: " + m.display());
         if (!host.csIsGenerating()) activate(task); else if (!running) host.csReleaseWake();
     }
-    private void afterHealthMiss(int seq, CsProfiles.Account acc, String gid, CsProfiles.Machine m, String task, long t0, long sec, int maxWaitSec, String msg, VmCb cb) {
+    private void afterHealthMiss(int seq, CsProfiles.Account acc, String gid, CsProfiles.Machine m, String task, long t0, long sec, int maxWaitSec, final String[] badCf, String msg, VmCb cb) {
         if (sec > maxWaitSec) { vmEnd(seq, false, "VM acik ama sunucu/tunel yanit vermedi (" + msg + ")" + (gid.isEmpty() ? ". PAT gist izni gerekebilir." : ""), cb); return; }
         vmStep(seq, "Sunucu/tunel bekleniyor (" + msg + ")... " + sec + " sn", cb);
-        h.postDelayed(() -> waitHealth(seq, acc, gid, m, task, t0, maxWaitSec, cb), 3500);
+        h.postDelayed(() -> waitHealth(seq, acc, gid, m, task, t0, maxWaitSec, badCf, cb), 3500);
     }
     public void stopMachine(final CsProfiles.Machine m, final VmCb cb) {
         if (m == null || m.csName.isEmpty()) { if (cb != null) cb.onDone(false, "Codespace adi eksik"); return; }

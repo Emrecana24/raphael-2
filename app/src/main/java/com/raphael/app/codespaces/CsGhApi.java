@@ -124,6 +124,13 @@ public class CsGhApi {
             } catch (Exception e) { h.post(() -> cb.done(false, null, ghErr(0, null, e))); }
         }).start();
     }
+    public static void deleteRepo(final String pat, final String owner, final String repo, final StateCb cb) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            try { GhRes r = ghReqRaw(pat, "DELETE", "/repos/" + encSeg(owner) + "/" + encSeg(repo), null, 20000); boolean ok = r.code == 204 || r.code == 200 || r.code == 202; h.post(() -> cb.done(ok, ok ? "Deleted" : "", ok ? "Repo silindi" : ghErr(r.code, r.obj, null))); }
+            catch (Exception e) { h.post(() -> cb.done(false, "", ghErr(0, null, e))); }
+        }).start();
+    }
     private static String b64DecodeStr(String s) {
         try { return new String(java.util.Base64.getDecoder().decode(s.replaceAll("\\s+", "")), "UTF-8"); } catch (Exception e) { return ""; }
     }
@@ -154,7 +161,7 @@ public class CsGhApi {
                 .put("forwardPorts", new JSONArray().put(7788))
                 .put("portsAttributes", new JSONObject().put("7788", port7788))
                 .put("postCreateCommand", bootCmd)
-                .put("postStartCommand", "[ -x \"$HOME/.raphael-cs/csctl.sh\" ] && nohup bash \"$HOME/.raphael-cs/csctl.sh\" start >/tmp/rph-cs-start.log 2>&1 </dev/null &");
+                .put("postStartCommand", "[ -x \"$HOME/.raphael-cs/csctl.sh\" ] && bash \"$HOME/.raphael-cs/csctl.sh\" start >/tmp/rph-cs-start.log 2>&1 </dev/null || true");
             return root.toString(2) + "\n";
         } catch (Exception e) { return "{}"; }
     }
@@ -407,15 +414,18 @@ public class CsGhApi {
         MachineStatus ms = new MachineStatus();
         try {
             HttpURLConnection c = (HttpURLConnection) new URL(CsConfig.normUrl(u) + "/health").openConnection();
-            c.setInstanceFollowRedirects(false); c.setConnectTimeout(5000); c.setReadTimeout(7000);
+            c.setInstanceFollowRedirects(true); c.setConnectTimeout(6000); c.setReadTimeout(9000);
             c.setRequestMethod("GET"); c.setRequestProperty("Authorization", "Bearer " + tk.trim()); c.setRequestProperty("X-Raphael-Auth", "Bearer " + tk.trim()); c.setRequestProperty("X-Tunnel-Skip-AntiPhishing-Page", "true"); c.setRequestProperty("Accept", "application/json");
-            int code = c.getResponseCode(); InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
+            int code = c.getResponseCode();
+            String finalHost = c.getURL() != null && c.getURL().getHost() != null ? c.getURL().getHost().toLowerCase(Locale.US) : "";
+            InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             if (in != null) { byte[] bf = new byte[4096]; int n; while ((n = in.read(bf)) > 0) bo.write(bf, 0, n); in.close(); }
             c.disconnect(); String s = bo.toString("UTF-8").trim();
             if (code == 200 && s.startsWith("{")) { JSONObject o = new JSONObject(s); if (o.optBoolean("ok")) { ms.st = ST_READY; ms.cwd = o.optString("cwd", ""); ms.undo = o.optInt("undo", 0); ms.cfUrl = CsConfig.normUrl(o.optString("cf_url", "")); ms.liveUrl = CsConfig.normUrl(u); ms.usedToken = tk.trim(); ms.detail = ms.cwd.isEmpty() ? "Bagli" : ms.cwd; return ms; } }
             ms.st = ST_OFF;
             if (code == 401 || code == 403) { ms.badToken = true; ms.detail = "Token hatali"; }
+            else if ("github.com".equals(finalHost) || finalHost.endsWith(".github.com")) { ms.noServer = true; ms.detail = "Port private"; }
             else { ms.noServer = true; ms.detail = (code == 301 || code == 302) ? "Port private" : code == 404 ? "Sunucu/tunel kapali" : "HTTP " + code; }
         } catch (Exception e) { ms.st = ST_OFF; ms.noServer = true; ms.detail = e.getMessage() == null ? "Erisilemiyor" : e.getMessage(); }
         return ms;
@@ -441,9 +451,13 @@ public class CsGhApi {
             else if (vm.equalsIgnoreCase("Starting") || vm.equalsIgnoreCase("Rebuilding") || vm.equalsIgnoreCase("Queued") || vm.equalsIgnoreCase("Creating")) { ms = new MachineStatus(); ms.st = ST_VM_UP; ms.vmState = vm; ms.detail = vm; }
             else if (!tryTok.isEmpty() && (!(gistUrl == null || gistUrl.isEmpty()) || !m.tunnelUrl.isEmpty() || !m.url.isEmpty())) {
                 List<String> cands = new ArrayList<>();
-                if (gistUrl != null && !gistUrl.isEmpty()) cands.add(CsConfig.normUrl(gistUrl));
+                // Kalici adres her zaman once: app.github.dev dogru cs adini tasir
+                if (!m.url.isEmpty()) cands.add(m.url);
                 if (!m.tunnelUrl.isEmpty() && !cands.contains(m.tunnelUrl)) cands.add(m.tunnelUrl);
-                if (!m.url.isEmpty() && !cands.contains(m.url)) cands.add(m.url);
+                if (gistUrl != null && !gistUrl.isEmpty()) {
+                    String gu = CsConfig.normUrl(gistUrl);
+                    if (!cands.contains(gu)) cands.add(gu);
+                }
                 ms = null; for (String cu : cands) { MachineStatus t = healthSync(cu, tryTok); if (t.st == ST_READY) { ms = t; break; } if (ms == null) ms = t; }
                 if (ms == null) ms = new MachineStatus();
                 ms.vmState = vm;
