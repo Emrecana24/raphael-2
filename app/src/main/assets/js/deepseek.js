@@ -122,11 +122,24 @@ var sendSlotBtn = function () {
     '[aria-label*="发送"]', 'button[type="submit"]'
   ]);
   if (exp && !inChat(exp)) return exp;
+  var isShown = function (el) {
+    if (!el) return false;
+    if (vis(el)) return true;
+    for (var p = el; p && p !== document.body; p = p.parentElement) {
+      var cs = window.getComputedStyle(p);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    }
+    return true;
+  };
   var cr = compRoot();
   var pri = QA('.bf38813a .ds-button--primary, .bf38813a .ds-button--circle, .ds-button--primary.ds-button--circle', cr).filter(function (b) {
     return vis(b) && !inChat(b) && !isToggleCtrl(b) && !isAttachCtrl(b);
   });
   if (pri.length) return pri[pri.length - 1];
+  var pri2 = QA('.bf38813a .ds-button--primary, .bf38813a .ds-button--circle, .ds-button--primary.ds-button--circle').filter(function (b) {
+    return !inChat(b) && !isToggleCtrl(b) && !isAttachCtrl(b) && isShown(b);
+  });
+  if (pri2.length) return pri2[pri2.length - 1];
   var cands = ctrlBtns().filter(function (b) {
     return !isToggleCtrl(b) && !isAttachCtrl(b) && b.tagName.toLowerCase() !== 'input';
   });
@@ -317,16 +330,22 @@ ops.send = async function (a) {
     var b = sendSlotBtn();
     return (b && !isDis(b) && !isStopBtn(b)) ? b : null;
   }, a.waitSend || 6000);
-  if (btn) press(btn);
-  else {
-    ['keydown', 'keypress', 'keyup'].forEach(function (t) {
-      ta.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-    });
-  }
-  var started = await waitFor(function () {
-    return modelCount() > m0 || isGen() || userTurns().length > u0 || snap().cur !== base;
-  }, 10000, 200);
-  return started ? { ok: true, m0: m0, base: base } : { ok: false, err: 'gonderilemedi' };
+  var hasProg = function () { return modelCount() > m0 || isGen() || userTurns().length > u0 || snap().cur !== base; };
+  var isSent = function () { return hasProg() || (!!a.text && isEmptyInp(ta)); };
+  var sendEnter = function () { ta.focus(); ['keydown', 'keypress', 'keyup'].forEach(function (t) { ta.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })); }); };
+  var clickDs = function (el) { if (!el) return; try { if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); } catch (e) {} try { if (typeof PointerEvent === 'function') el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, view: window, pointerId: 1, pointerType: 'touch', isPrimary: true, buttons: 1 })); } catch (e) {} try { el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window, buttons: 1 })); } catch (e) {} try { if (typeof PointerEvent === 'function') el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, view: window, pointerId: 1, pointerType: 'touch', isPrimary: true, buttons: 0 })); } catch (e) {} try { el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window, buttons: 0 })); } catch (e) {} try { el.click(); } catch (e) { press(el); } };
+  if (btn) {
+    try { btn.click(); } catch (e) {}
+    if (!(await waitFor(isSent, 500, 100))) {
+      var b2 = sendSlotBtn();
+      if (b2 && !isDis(b2) && !isStopBtn(b2)) { clickDs(b2); await waitFor(isSent, 500, 100); }
+    }
+    if (!isSent()) sendEnter();
+  } else { sendEnter(); }
+  var started = await waitFor(hasProg, 10000, 200);
+  if (started) return { ok: true, m0: m0, base: base };
+  var sb = sendSlotBtn(), ap = QA('.bf38813a .ds-button--primary, .ds-button--primary.ds-button--circle'), p0 = ap.length ? ap[ap.length - 1] : null;
+  return { ok: false, err: 'gonderilemedi (btn=' + (!!btn) + ',sb=' + (!!sb) + ',ap=' + ap.length + ',v=' + (p0 ? vis(p0) : '-') + ',ic=' + (p0 ? inChat(p0) : '-') + ',tg=' + (p0 ? isToggleCtrl(p0) : '-') + ',at=' + (p0 ? isAttachCtrl(p0) : '-') + ',ta=' + (ta.value || '').length + ')' };
 };
 
 ops.setThinking = async function (a) {

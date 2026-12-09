@@ -58,7 +58,7 @@ var setNative = function (el, v) {
   el.dispatchEvent(new Event('input', { bubbles: true }));
   el.dispatchEvent(new Event('change', { bubbles: true }));
 };
-var inChat = function (el) { return !!el.closest('model-response,user-query,ms-chat-turn,message-content,.ds-virtual-list,.ds-message,.ds-markdown,._9663006,._4f9bf79'); };
+var inChat = function (el) { return !!el.closest('model-response,user-query,ms-chat-turn,message-content,.ds-virtual-list-items,.ds-virtual-list-visible-items,.ds-message,.ds-markdown,._9663006,._4f9bf79,._189b4a0'); };
 
 /* düşünme düzeyi etiketleri (EN + TR) */
 var LV = { low: /^(low|düşük|dusuk)\b/, medium: /^(medium|orta)\b/, high: /^(high|yüksek|yuksek)\b/, xhigh: /^(extra\s*high|xhigh|ekstra\s*yüksek|ekstra\s*yuksek|çok\s*yüksek|cok\s*yuksek)\b/ };
@@ -95,7 +95,7 @@ var langOf = function (pre) {
     var sels = ['.title-text', '.md-code-block-infostring', '.md-code-block-banner .d2a24f03:first-child span', '.code-block-decoration span', '.language-name', '[class*="language"]', 'mat-expansion-panel-header span.title-text', '.code-block-decoration'];
     for (var i = 0; i < sels.length; i++) {
       var h = wrap.querySelector(sels[i]);
-      if (!h || (h.closest && h.closest('button,[role="button"],.code-info-button-text'))) continue;
+      if (!h || (h.closest && (h.closest('button,.code-info-button-text') || (h.closest('[role="button"]') && !h.closest('mat-expansion-panel-header'))))) continue;
       var t = (h.innerText || h.textContent || '').trim().split('\n')[0];
       if (t && t.length <= 20 && /^[A-Za-z0-9+#.\- ]+$/.test(t) && !/copy|kopyala|download|indir|run|çalıştır|calistir|^code$|^kod$/i.test(t)) return t.toLowerCase().replace(/\s+/g, '');
     }
@@ -437,29 +437,34 @@ var isSpinVis = function (e, stopAt) {
 };
 ops.attach = async function (a) {
   var file = await loadFile(a.id), before = attSig(), beforeTop = topAtts().length, hadNm = hasAttName(file.name), mBefore = QA('ms-prompt-media').length;
-  var hasAiInp = !!Q('ms-add-media-button input[type=file]') || (typeof preferFileInput !== 'undefined' && preferFileInput);
-  var hasAttOk = function () { return topAtts().length > beforeTop || attSig() > before || (!hadNm && hasAttName(file.name)); };
+  var isDs = typeof preferFileInput !== 'undefined' && preferFileInput;
+  var hasAiInp = !!Q('ms-add-media-button input[type=file]') || isDs;
+  var dsCount = function () { if (!isDs) return 0; var sc = compScope(); return sc ? QA('.ds-animated-size-item,.d5fa3d1b', sc).filter(function (e) { var cs = window.getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden'; }).length : 0; };
+  var beforeDs = dsCount();
+  var hasAttOk = function () { return topAtts().length > beforeTop || attSig() > before || dsCount() > beforeDs || (!hadNm && hasAttName(file.name)); };
   var methods = hasAiInp ? [
     function () { return tryInput(file); },
     function () { return tryPaste(file); },
     function () { return tryDrop(file); },
-    async function () { var m = await openUploadMenu(); await sleep(400); if (hasAttOk()) return true; var r = tryInput(file); closeMenus(); return r || m; }
+    async function () { var m = await openUploadMenu(); if (await waitFor(hasAttOk, 3500, 250)) return true; var r = tryInput(file); closeMenus(); return r || m; }
   ] : [
     function () { return tryPaste(file); },
     function () { return tryInput(file); },
     function () { return tryDrop(file); },
-    async function () { var m = await openUploadMenu(); await sleep(400); if (hasAttOk()) return true; var r = tryInput(file); closeMenus(); return r || m; }
+    async function () { var m = await openUploadMenu(); if (await waitFor(hasAttOk, 3500, 250)) return true; var r = tryInput(file); closeMenus(); return r || m; }
   ];
   for (var i = 0; i < methods.length; i++) {
-    var sent = false;
-    try { sent = await methods[i](); } catch (e) {}
-    if (!sent) continue;
-    var ok = await waitFor(hasAttOk, 5000, 250);
+    var ok = i > 0 && hasAttOk();
+    if (!ok) {
+      var sent = false;
+      try { sent = await methods[i](); } catch (e) {}
+      if (!sent) continue;
+      ok = await waitFor(hasAttOk, (i === 0 && isDs) ? 7500 : 5000, 250);
+    }
     if (ok) {
       await waitFor(function () {
         if (QA('mat-progress-spinner,mat-progress-bar,[role=progressbar],[class*="uploading"]').filter(function (e) { return isSpinVis(e, null); }).length) return false;
-        var sc = compScope();
-        if (sc && QA('[class*="loading"],[class*="spinner"],.ds-loading', sc).filter(function (e) { return isSpinVis(e, sc); }).length) return false;
+        if (isDs) { var sc = compScope(); if (sc && QA('[class*="loading"],[class*="spinner"],.ds-loading', sc).filter(function (e) { return isSpinVis(e, sc); }).length) return false; }
         return true;
       }, 30000, 350);
       var medias = QA('ms-prompt-media'), tok = '', wname = '', idx = -1;
@@ -477,6 +482,7 @@ ops.attach = async function (a) {
       } else {
         var tops = topAtts();
         if (tops.length) idx = tops.length - 1;
+        else if (isDs) { var dc = dsCount(); if (dc > 0) idx = dc - 1; }
       }
       await sleep(250);
       return { ok: true, method: i, tokens: tok, wname: wname, idx: idx };

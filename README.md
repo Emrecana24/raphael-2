@@ -8,8 +8,8 @@ Android (native Java) hafif AI sohbet kabuğu. Gemini (`gemini.google.com`), AI 
 - Tasarım: Mevcut sıcak tema (`14.5sp`) ve Web sekmesindeki Arka plan görüntü kapalı modu RAM tasarrufu için korunmalıdır.
 
 ## v8.0 Yenilikler
-- DeepSeek Surucusu (`chat.deepseek.com`): Tek oturumlu WebView icinde DeepSeek destegi, DeepThink (Derin Dusunme) ac/kapa ve canli dusunme kutusu, Akilli Arama (Web aramasi) ac/kapa, web'den sohbet gecmisi alma (`listChats` / `readChat`) ve dosya/gorsel yukleme.
-- DeepSeek DOM & Markdown Uyumu (`common.js`, `MdView.java`): `ds-button--disabled` dur/gonder algilama, `.md-code-block-banner` dil tespiti (Codespaces `cs-mcp` dahil) + cok satirli `<pre><span>` kod bloklari, `<u>` alti cizili + `***kalin+italik***` destegi, bosluk/checkbox duzenlemeleri ve hizli dosya yukleme/spinner kontrolu.
+- DeepSeek Surucusu (`chat.deepseek.com`): Tek oturumlu WebView icinde DeepSeek destegi, DeepThink (Derin Dusunme) ac/kapa ve canli dusunme kutusu, Akilli Arama (Web aramasi) ac/kapa, web'den sohbet gecmisi alma (`listChats` / `readChat`) ve tekli/coklu dosya/gorsel yukleme.
+- DeepSeek DOM, Coklu Tur & Markdown Uyumu (`deepseek.js`, `common.js`, `MdView.java`): `ds-button--disabled` dur/gonder algilama, `.ds-virtual-list` yerine `.ds-virtual-list-items` ile `inChat()` sinirlandirmasi + asama-asama gonderim (`click`/`PointerEvent`/`Enter`) sayesinde 2.+ mesaj & Codespaces takip gonderimi, `.md-code-block-banner` dil tespiti (AI Studio `mat-expansion-panel-header` korunarak) + cok satirli `<pre><span>` kod bloklari, `<u>` alti cizili + `***kalin+italik***` destegi, bosluk/checkbox duzenlemeleri ve `dsCount()` ile tekrarsiz coklu gorsel yukleme.
 
 ## v7.0 Yenilikler
 - Repo & Codespace Yasam Dongusu: GitHub Hesaplari (PAT) ekranindan hesaba dokunarak veya CS penceresindeki Makineler | Repolar sekmesinden repolari listeleme, arama, 0'dan Private/Public repo olusturma ve mevcut/yeni repolardan Codespace olusturup baslatma.
